@@ -923,8 +923,7 @@ ${spoken}`;
       if (!box) return;
       const item = document.createElement('div');
       item.className = `live-msg ${role}`;
-      item.innerHTML = `<div class="live-msg-role">${escapeHtml(roleLabel)}</div><div>${escapeHtml(text).replace(/
-/g, '<br>')}</div>`;
+      item.innerHTML = `<div class="live-msg-role">${escapeHtml(roleLabel)}</div><div>${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
       box.appendChild(item);
       box.scrollTop = box.scrollHeight;
     }
