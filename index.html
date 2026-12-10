@@ -11,12 +11,13 @@
       --bg: #0b0f17;
       --card: #131a26;
       --card-2: #1a2334;
+      --bubble-user: #18324a;
+      --bubble-ai: #172233;
       --text: #f3f6fb;
       --muted: #94a3b8;
       --accent: #38bdf8;
       --accent-2: #22c55e;
       --warn: #f59e0b;
-      --danger: #ef4444;
       --border: rgba(255, 255, 255, 0.1);
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -32,7 +33,7 @@
       position: sticky;
       top: 0;
       z-index: 20;
-      background: rgba(11, 15, 23, 0.9);
+      background: rgba(11, 15, 23, 0.92);
       backdrop-filter: blur(12px);
       padding: 12px 2px 10px;
       border-bottom: 1px solid var(--border);
@@ -71,7 +72,7 @@
       font-size: 14px;
       outline: none;
     }
-    textarea { min-height: 84px; resize: vertical; }
+    textarea { min-height: 76px; resize: vertical; }
     button {
       border: none;
       border-radius: 12px;
@@ -97,31 +98,41 @@
       border-radius: 14px;
       background: #080c12;
       border: 1px solid rgba(56, 189, 248, 0.25);
-      font-size: 24px;
+      font-size: 22px;
       font-weight: 700;
       text-align: center;
-      min-height: 84px;
+      min-height: 78px;
       display: flex;
       align-items: center;
       justify-content: center;
       word-break: keep-all;
     }
     .flipped { transform: rotate(180deg); }
-    .log-list {
+    .bubble-list {
       margin-top: 12px;
       display: flex;
       flex-direction: column;
-      gap: 8px;
-      max-height: 300px;
+      gap: 10px;
+      max-height: 340px;
       overflow-y: auto;
     }
-    .log-item {
-      background: var(--card-2);
-      border-radius: 12px;
-      padding: 10px 12px;
+    .bubble {
+      border-radius: 14px;
+      padding: 11px 13px;
       font-size: 13px;
+      border: 1px solid var(--border);
     }
-    .log-meta { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+    .bubble.user { background: var(--bubble-user); }
+    .bubble.ai { background: var(--bubble-ai); }
+    .bubble-meta { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+    .pronun {
+      margin-top: 6px;
+      font-size: 12px;
+      color: var(--accent);
+      background: rgba(56, 189, 248, 0.08);
+      padding: 5px 8px;
+      border-radius: 8px;
+    }
     .status-note { font-size: 12px; color: var(--warn); margin-top: 8px; }
     .meter-wrap {
       height: 10px;
@@ -145,6 +156,19 @@
       margin-top: 10px;
       display: none;
     }
+    .persona-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .persona-btn {
+      text-align: left;
+      padding: 10px 12px;
+      font-size: 12px;
+      line-height: 1.35;
+    }
+    .persona-title { font-weight: 700; font-size: 13px; display: block; margin-bottom: 2px; }
     nav.bottom-nav {
       position: fixed;
       left: 0; right: 0; bottom: 0;
@@ -153,7 +177,7 @@
       backdrop-filter: blur(14px);
       border-top: 1px solid var(--border);
       display: grid;
-      grid-template-columns: repeat(5, 1fr);
+      grid-template-columns: repeat(4, 1fr);
       padding: 6px 6px calc(env(safe-area-inset-bottom) + 6px);
       gap: 4px;
     }
@@ -190,10 +214,10 @@
       <div class="brand-title">AirPodsAI</div>
       <div class="brand-sub">iPhone 17 Pro · AirPods Pro (A2084)</div>
     </div>
-    <span class="pill" id="routeBadge">HFP / A2DP 준비</span>
+    <span class="pill" id="routeBadge">AirPods Pro 준비</span>
   </header>
 
-  <!-- 1. 대면 통역 -->
+  <!-- 1. 실시간 양방향 통역 -->
   <section id="tab-interpreter" class="card">
     <div class="row">
       <div>
@@ -221,135 +245,117 @@
     </div>
 
     <div class="row" style="margin-top:10px;">
-      <button id="btnMyTurn" onclick="startInterpreterTurn('my')">내 말 통역 (AirPods 마이크)</button>
-      <button id="btnPeerTurn" class="secondary" onclick="startInterpreterTurn('peer')">상대 말 통역 (iPhone 마이크)</button>
+      <button id="btnMyTurn" onclick="runSingleTurn('my')">내 말 통역</button>
+      <button id="btnPeerTurn" class="secondary" onclick="runSingleTurn('peer')">상대방 말 통역</button>
     </div>
-
-    <div class="big-display" id="interpreterDisplay">버튼을 누르거나 아래에 문장을 입력하세요</div>
 
     <div class="row" style="margin-top:8px;">
+      <button id="btnVadToggle" class="secondary" onclick="toggleVadMode()">자동 음성 감지(VAD): 꺼짐</button>
       <button class="secondary" onclick="toggleFlip()">180° 화면 뒤집기</button>
-      <button class="secondary" onclick="speakLastInterpreter()">다시 읽어주기</button>
+      <button class="secondary" onclick="speakLastTranslation()">다시 읽어주기</button>
     </div>
 
-    <div class="row" style="margin-top:10px;">
-      <input type="text" id="manualInterpInput" placeholder="음성 대신 직접 입력 / iOS 키보드 받아쓰기" onkeydown="if(event.key==='Enter') runManualInterp()" />
-      <button class="secondary" style="flex:0 0 auto;" onclick="runManualInterp()">번역</button>
-    </div>
+    <div class="big-display" id="interpreterDisplay">버튼을 누르거나 VAD를 켜고 말씀하세요</div>
 
-    <div class="status-note">팁: AirPods Pro는 <b>주변음 허용</b> 모드를 권장합니다. Bluetooth HFP 전환 시 0.6초 대기 신호음이 울립니다.</div>
-    <div class="log-list" id="interpLog"></div>
+    <div class="status-note">Bluetooth HFP 전환 딜레이 보정(0.6초 대기음) 적용 · 번역 결과와 발음 가이드를 AirPods TTS로 출력합니다.</div>
+    <div class="bubble-list" id="interpBubbles"></div>
   </section>
 
-  <!-- 2. 강연·TV -->
-  <section id="tab-lecture" class="card hidden">
+  <!-- 2. 스마트 번역 & 카메라 번역 -->
+  <section id="tab-translate" class="card hidden">
     <div class="row">
       <div>
-        <label class="brand-sub">강연·방송 언어</label>
-        <select id="lectureSrcLang">
-          <option value="ja-JP" selected>日本語</option>
+        <label class="brand-sub">원본 언어</label>
+        <select id="smartSrcLang">
+          <option value="auto" selected>자동 감지</option>
+          <option value="ja-JP">日本語</option>
           <option value="en-US">English</option>
           <option value="ko-KR">한국어</option>
           <option value="zh-CN">中文</option>
+          <option value="es-ES">Español</option>
+          <option value="fr-FR">Français</option>
         </select>
       </div>
       <div>
-        <label class="brand-sub">번역 자막·음성 언어</label>
-        <select id="lectureDstLang">
+        <label class="brand-sub">번역·요약 언어</label>
+        <select id="smartDstLang">
           <option value="ko-KR" selected>한국어</option>
-          <option value="en-US">English</option>
           <option value="ja-JP">日本語</option>
+          <option value="en-US">English</option>
         </select>
       </div>
     </div>
 
     <div class="row" style="margin-top:10px;">
-      <button id="btnLectureToggle" onclick="toggleLecture()">실시간 강연 번역 시작</button>
-      <button class="secondary" onclick="clearBox('lectureLog')">기록 지우기</button>
+      <button onclick="document.getElementById('rearCameraInput').click()">후면 카메라 촬영</button>
+      <button class="secondary" onclick="document.getElementById('photoUploadInput').click()">사진 업로드</button>
+      <button class="secondary" id="btnDictation" onclick="startDictationToText()">음성 받아쓰기</button>
+    </div>
+    <input type="file" id="rearCameraInput" accept="image/*" capture="environment" class="hidden" onchange="handleSmartPhoto(this.files[0])" />
+    <input type="file" id="photoUploadInput" accept="image/*" class="hidden" onchange="handleSmartPhoto(this.files[0])" />
+
+    <img id="smartPhotoPreview" class="preview-img" alt="메뉴판·표지판 사진 미리보기" />
+
+    <div style="margin-top:10px;">
+      <label class="brand-sub">텍스트 / 음성 받아쓰기 입력</label>
+      <textarea id="smartTextInput" placeholder="번역할 문장이나 메뉴·표지판에 대한 추가 요청을 입력하세요"></textarea>
     </div>
 
-    <label class="check">
-      <input type="checkbox" id="queueSkipCheck" checked />
-      발화가 밀리면 오래된 대기 문장 건너뛰기 (실시간 우선)
-    </label>
+    <div class="row" style="margin-top:8px;">
+      <button onclick="runSmartTranslateAndSummarize()">번역 및 요약 실행</button>
+      <button class="secondary" onclick="clearSmartAll()">초기화</button>
+    </div>
 
-    <div class="status-note">권장: iPhone을 스피커 쪽에 두고, AirPods Pro는 A2DP 청취 + 주변음 허용으로 사용하세요.</div>
-    <div class="log-list" id="lectureLog"></div>
+    <div class="bubble-list" id="smartBubbles"></div>
   </section>
 
-  <!-- 3. 사진 -->
-  <section id="tab-photo" class="card hidden">
-    <div class="row">
-      <button onclick="document.getElementById('cameraInput').click()">카메라 촬영</button>
-      <button class="secondary" onclick="document.getElementById('albumInput').click()">앨범·파일</button>
-      <button class="secondary" onclick="pasteImageFromClipboard()">붙여넣기</button>
+  <!-- 3. 실시간 AI 음성 비서 -->
+  <section id="tab-assistant" class="card hidden">
+    <div class="brand-sub">페르소나 선택 (AirPods Pro 음성 대화 최적화)</div>
+    <div class="persona-grid">
+      <button type="button" class="persona-btn active" data-persona="guide" onclick="selectPersona('guide', this)">
+        <span class="persona-title">여행 가이드</span>
+        동선·문화·현지 팁 안내
+      </button>
+      <button type="button" class="persona-btn secondary" data-persona="gourmet" onclick="selectPersona('gourmet', this)">
+        <span class="persona-title">로컬 맛집·주문 도우미</span>
+        메뉴 추천·주문 표현 코칭
+      </button>
+      <button type="button" class="persona-btn secondary" data-persona="business" onclick="selectPersona('business', this)">
+        <span class="persona-title">비즈니스 비서</span>
+        일정·요약·정중한 응대
+      </button>
+      <button type="button" class="persona-btn secondary" data-persona="tutor" onclick="selectPersona('tutor', this)">
+        <span class="persona-title">회화 튜터</span>
+        자연스러운 표현 교정·롤플레이
+      </button>
     </div>
-    <input type="file" id="cameraInput" accept="image/*" capture="environment" class="hidden" onchange="handlePhotoFile(this.files[0])" />
-    <input type="file" id="albumInput" accept="image/*" class="hidden" onchange="handlePhotoFile(this.files[0])" />
-
-    <img id="photoPreview" class="preview-img" alt="선택한 사진 미리보기" />
-
-    <label class="check">
-      <input type="checkbox" id="autoPhotoPromptCheck" checked />
-      사진 불러온 뒤 바로 질문 입력 포커스(자동 질문 대기)
-    </label>
 
     <div class="row" style="margin-top:10px;">
-      <input type="text" id="photoQuestion" value="이 사진의 핵심 내용을 한국어로 쉽게 설명해줘." placeholder="사진에 대해 질문하세요" />
-      <button style="flex:0 0 auto;" onclick="askAboutPhoto()">질문</button>
+      <button id="btnAssistantVoice" onclick="startAssistantVoice()">AirPods 음성 대화 시작</button>
+      <button class="secondary" onclick="clearBox('assistantBubbles')">대화 초기화</button>
     </div>
 
-    <div class="log-list" id="photoLog"></div>
+    <div class="row" style="margin-top:8px;">
+      <input type="text" id="assistantInput" placeholder="음성 또는 텍스트로 비서에게 물어보세요" onkeydown="if(event.key==='Enter') sendAssistantMessage()" />
+      <button style="flex:0 0 auto;" onclick="sendAssistantMessage()">전송</button>
+    </div>
+
+    <div class="bubble-list" id="assistantBubbles"></div>
   </section>
 
-  <!-- 4. AI 대화 -->
-  <section id="tab-chat" class="card hidden">
-    <div class="row">
-      <button id="btnChatMic" onclick="startChatVoice()">AirPods 음성 질문</button>
-      <button class="secondary" onclick="clearBox('chatLog')">대화 초기화</button>
-    </div>
-
-    <label class="check">
-      <input type="checkbox" id="webSearchToggle" />
-      최신 정보·웹 검색 기반 답변 요청 (Google Search Grounding)
-    </label>
-
-    <div class="row" style="margin-top:10px;">
-      <input type="text" id="chatInput" placeholder="짧고 자연스러운 구어체로 답해드립니다" onkeydown="if(event.key==='Enter') sendChat()" />
-      <button style="flex:0 0 auto;" onclick="sendChat()">전송</button>
-    </div>
-
-    <div class="status-note">권장: 시끄러운 곳에서는 AirPods Pro 노이즈 캔슬링(ANC)을 켜세요.</div>
-    <div class="log-list" id="chatLog"></div>
-  </section>
-
-  <!-- 5. 설정 -->
+  <!-- 4. 설정 -->
   <section id="tab-settings" class="card hidden">
     <div>
-      <label class="brand-sub">Gemini API 키 (브라우저 로컬에만 저장)</label>
+      <label class="brand-sub">Gemini API 키 (브라우저 로컬 저장)</label>
       <input type="password" id="apiKeyInput" placeholder="AIzaSy..." onchange="saveSettings()" />
     </div>
 
     <div class="row" style="margin-top:10px;">
       <div>
-        <label class="brand-sub">빠른 통역·강연 모델</label>
-        <select id="fastModelSelect" onchange="saveSettings()">
+        <label class="brand-sub">사용 모델</label>
+        <select id="modelSelect" onchange="saveSettings()">
           <option value="gemini-3.5-flash-lite" selected>gemini-3.5-flash-lite</option>
-        </select>
-      </div>
-      <div>
-        <label class="brand-sub">사진·AI 대화 모델</label>
-        <select id="smartModelSelect" onchange="saveSettings()">
-          <option value="gemini-3.5-flash-lite" selected>gemini-3.5-flash-lite</option>
-        </select>
-      </div>
-    </div>
-
-    <div class="row" style="margin-top:10px;">
-      <div>
-        <label class="brand-sub">마이크 장치 선택 (권한 허용 후 목록 갱신)</label>
-        <select id="micDeviceSelect" onchange="saveSettings()">
-          <option value="">기본 장치</option>
         </select>
       </div>
       <div>
@@ -362,98 +368,385 @@
       </div>
     </div>
 
-    <div class="row" style="margin-top:12px;">
-      <button class="secondary" onclick="refreshMicsAndMeter()">마이크 목록·레벨 진단</button>
-      <button class="secondary" onclick="testAirPodsTts()">AirPods 음성 테스트</button>
+    <div class="row" style="margin-top:10px;">
+      <div>
+        <label class="brand-sub">마이크 장치</label>
+        <select id="micDeviceSelect" onchange="saveSettings()">
+          <option value="">기본 장치</option>
+        </select>
+      </div>
+      <div style="display:flex; align-items:flex-end; gap:8px;">
+        <button class="secondary" onclick="refreshMicsAndMeter()">마이크 진단</button>
+        <button class="secondary" onclick="testAirPodsTts()">AirPods TTS</button>
+      </div>
     </div>
 
     <div class="meter-wrap"><div class="meter-bar" id="micMeter"></div></div>
-    <div class="status-note" id="diagStatus">iOS 제어 센터에서 AirPods Pro (A2084) 출력 경로를 확인할 수 있습니다.</div>
+    <div class="status-note" id="diagStatus">기본 모델: gemini-3.5-flash-lite · AirPods Pro (A2084) 연결 확인 후 사용하세요.</div>
   </section>
 
   <nav class="bottom-nav">
-    <button class="tab-active" data-tab="interpreter" onclick="switchTab('interpreter', this)">대면 통역</button>
-    <button data-tab="lecture" onclick="switchTab('lecture', this)">강연·TV</button>
-    <button data-tab="photo" onclick="switchTab('photo', this)">사진</button>
-    <button data-tab="chat" onclick="switchTab('chat', this)">AI 대화</button>
+    <button class="tab-active" data-tab="interpreter" onclick="switchTab('interpreter', this)">실시간 통역</button>
+    <button data-tab="translate" onclick="switchTab('translate', this)">스마트·카메라</button>
+    <button data-tab="assistant" onclick="switchTab('assistant', this)">AI 비서</button>
     <button data-tab="settings" onclick="switchTab('settings', this)">설정</button>
   </nav>
 
   <script>
-    const MODEL_35_FLASH_LITE = 'gemini-3.5-flash-lite';
+    const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+    const PERSONAS = {
+      guide: '당신은 친절하고 박식한 여행 가이드입니다. AirPods Pro로 듣기 쉽게 핵심 위주로 짧고 자연스러운 구어체로 답하세요.',
+      gourmet: '당신은 현지 맛집과 주문 도우미입니다. 메뉴 특징, 추천 조합, 현장에서 바로 쓸 수 있는 주문 표현을 짧고 명확하게 안내하세요.',
+      business: '당신은 유능한 비즈니스 비서입니다. 핵심만 간결하고 정중한 구어체로 요약·응대하세요.',
+      tutor: '당신은 다정한 외국어 회화 튜터입니다. 자연스러운 구어체로 대화하면서 더 나은 표현 팁을 짧게 알려주세요.'
+    };
+
     const state = {
       apiKey: localStorage.getItem('airpodsai_key') || '',
-      fastModel: MODEL_35_FLASH_LITE,
-      smartModel: MODEL_35_FLASH_LITE,
+      model: DEFAULT_MODEL,
       micId: localStorage.getItem('airpodsai_mic') || '',
       ttsRate: parseFloat(localStorage.getItem('airpodsai_rate') || '1.0'),
+      persona: 'guide',
+      vadEnabled: false,
+      vadRecognition: null,
       photoBase64: '',
       photoMime: 'image/jpeg',
-      lastInterpText: '',
-      lastInterpLang: 'ja-JP',
-      lastInterpTurn: 'my',
-      lectureRunning: false,
-      lectureRecognition: null,
-      speechQueue: [],
-      isSpeakingQueue: false
+      lastTranslatedText: '',
+      lastTranslatedLang: 'ja-JP'
     };
 
     function init() {
-      localStorage.setItem('airpodsai_fast', MODEL_35_FLASH_LITE);
-      localStorage.setItem('airpodsai_smart', MODEL_35_FLASH_LITE);
+      localStorage.setItem('airpodsai_fast', DEFAULT_MODEL);
+      localStorage.setItem('airpodsai_smart', DEFAULT_MODEL);
       document.getElementById('apiKeyInput').value = state.apiKey;
-      document.getElementById('fastModelSelect').value = MODEL_35_FLASH_LITE;
-      document.getElementById('smartModelSelect').value = MODEL_35_FLASH_LITE;
+      document.getElementById('modelSelect').value = DEFAULT_MODEL;
       document.getElementById('ttsRateSelect').value = String(state.ttsRate);
-      document.addEventListener('paste', (e) => {
-        const item = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/'));
-        if (item) handlePhotoFile(item.getAsFile());
-      });
     }
 
     function saveSettings() {
       state.apiKey = document.getElementById('apiKeyInput').value.trim();
-      state.fastModel = MODEL_35_FLASH_LITE;
-      state.smartModel = MODEL_35_FLASH_LITE;
+      state.model = DEFAULT_MODEL;
       state.micId = document.getElementById('micDeviceSelect').value;
       state.ttsRate = parseFloat(document.getElementById('ttsRateSelect').value || '1.0');
       localStorage.setItem('airpodsai_key', state.apiKey);
-      localStorage.setItem('airpodsai_fast', MODEL_35_FLASH_LITE);
-      localStorage.setItem('airpodsai_smart', MODEL_35_FLASH_LITE);
       localStorage.setItem('airpodsai_mic', state.micId);
       localStorage.setItem('airpodsai_rate', String(state.ttsRate));
     }
 
-    function switchTab(name, btn) {
-      ['interpreter', 'lecture', 'photo', 'chat', 'settings'].forEach(t => {
-        document.getElementById('tab-' + t).classList.toggle('hidden', t !== name);
+    function switchTab(tab, btn) {
+      ['interpreter', 'translate', 'assistant', 'settings'].forEach(id => {
+        document.getElementById('tab-' + id).classList.toggle('hidden', id !== tab);
       });
       document.querySelectorAll('nav.bottom-nav button').forEach(b => b.classList.remove('tab-active'));
       if (btn) btn.classList.add('tab-active');
-      updateRouteBadgeForTab(name);
-    }
-
-    function updateRouteBadgeForTab(tab) {
-      const badge = document.getElementById('routeBadge');
-      if (tab === 'lecture') badge.textContent = '강연: iPhone 마이크 → AirPods';
-      else if (tab === 'chat' || tab === 'photo') badge.textContent = '대화: AirPods HFP 마이크';
-      else badge.textContent = 'AirPods Pro (A2084)';
+      if (tab !== 'interpreter' && state.vadEnabled) {
+        stopVadMode();
+      }
+      document.getElementById('routeBadge').textContent =
+        tab === 'interpreter' ? '실시간 통역 · AirPods' :
+        tab === 'translate' ? '카메라·텍스트 번역' :
+        tab === 'assistant' ? 'AI 비서 · AirPods' : '설정';
     }
 
     function playHfpWarmupTone() {
       try {
-        if (navigator.vibrate) navigator.vibrate(40);
+        if (navigator.vibrate) navigator.vibrate(35);
         const ctx = new (window.AudioContext || window.webkitAudioContext)();
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = 'sine';
-        osc.frequency.value = 740;
+        osc.frequency.value = 760;
         gain.gain.value = 0.04;
         osc.connect(gain);
         gain.connect(ctx.destination);
         osc.start();
-        setTimeout(() => { osc.stop(); ctx.close(); }, 120);
+        setTimeout(() => { osc.stop(); ctx.close(); }, 110);
       } catch (_) {}
+    }
+
+    function speakText(text, lang = 'ko-KR') {
+      if (!('speechSynthesis' in window) || !text) return;
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = lang;
+      u.rate = state.ttsRate;
+      window.speechSynthesis.speak(u);
+    }
+
+    function getSpeechRecognition() {
+      return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+    }
+
+    async function callGemini(contents, systemInstruction = '') {
+      if (!state.apiKey) {
+        throw new Error('설정 탭에서 Gemini API 키를 먼저 입력해 주세요.');
+      }
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${state.model}:generateContent?key=${encodeURIComponent(state.apiKey)}`;
+      const body = { contents };
+      if (systemInstruction) {
+        body.systemInstruction = { parts: [{ text: systemInstruction }] };
+      }
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error?.message || 'Gemini API 호출 실패');
+      return json.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('').trim() || '';
+    }
+
+    function addBubble(listId, role, meta, text, pronunciation = '') {
+      const box = document.getElementById(listId);
+      const el = document.createElement('div');
+      el.className = `bubble ${role}`;
+      const pronHtml = pronunciation ? `<div class="pronun">발음 가이드: ${escapeHtml(pronunciation)}</div>` : '';
+      el.innerHTML = `<div class="bubble-meta">${escapeHtml(meta)}</div><div>${escapeHtml(text).replace(/\n/g, '<br>')}</div>${pronHtml}`;
+      box.prepend(el);
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    }
+
+    function clearBox(id) {
+      document.getElementById(id).innerHTML = '';
+    }
+
+    function toggleFlip() {
+      document.getElementById('interpreterDisplay').classList.toggle('flipped');
+    }
+
+    function speakLastTranslation() {
+      if (state.lastTranslatedText) {
+        speakText(state.lastTranslatedText, state.lastTranslatedLang);
+      }
+    }
+
+    function runSingleTurn(turn) {
+      if (state.vadEnabled) stopVadMode();
+      playHfpWarmupTone();
+      const Rec = getSpeechRecognition();
+      const disp = document.getElementById('interpreterDisplay');
+      if (!Rec) {
+        disp.textContent = '이 브라우저는 음성인식을 지원하지 않습니다.';
+        return;
+      }
+      disp.textContent = 'AirPods 오디오 경로 전환 중 (0.6초)...';
+      setTimeout(() => {
+        const rec = new Rec();
+        const srcLang = turn === 'my' ? document.getElementById('myLang').value : document.getElementById('peerLang').value;
+        const dstLang = turn === 'my' ? document.getElementById('peerLang').value : document.getElementById('myLang').value;
+        rec.lang = srcLang;
+        rec.interimResults = false;
+        disp.textContent = turn === 'my' ? '내 말 듣는 중...' : '상대방 말 듣는 중...';
+        rec.onresult = async (ev) => {
+          const spoken = ev.results[0][0].transcript.trim();
+          if (spoken) await translateWithPronunciation(spoken, srcLang, dstLang, turn);
+        };
+        rec.onerror = (e) => { disp.textContent = '음성 인식 오류: ' + e.error; };
+        rec.start();
+      }, 600);
+    }
+
+    function toggleVadMode() {
+      if (state.vadEnabled) stopVadMode();
+      else startVadMode();
+    }
+
+    function startVadMode() {
+      const Rec = getSpeechRecognition();
+      if (!Rec) {
+        document.getElementById('interpreterDisplay').textContent = '음성인식을 지원하지 않는 브라우저입니다.';
+        return;
+      }
+      playHfpWarmupTone();
+      state.vadEnabled = true;
+      const btn = document.getElementById('btnVadToggle');
+      btn.textContent = '자동 음성 감지(VAD): 켜짐';
+      btn.classList.add('active');
+
+      const rec = new Rec();
+      rec.lang = document.getElementById('peerLang').value;
+      rec.continuous = true;
+      rec.interimResults = false;
+      rec.onresult = async (ev) => {
+        const phrase = ev.results[ev.resultIndex][0].transcript.trim();
+        if (!phrase) return;
+        const srcLang = document.getElementById('peerLang').value;
+        const dstLang = document.getElementById('myLang').value;
+        await translateWithPronunciation(phrase, srcLang, dstLang, 'peer');
+      };
+      rec.onend = () => {
+        if (state.vadEnabled) {
+          try { rec.start(); } catch (_) {}
+        }
+      };
+      state.vadRecognition = rec;
+      document.getElementById('interpreterDisplay').textContent = 'VAD 자동 감지 대기 중...';
+      rec.start();
+    }
+
+    function stopVadMode() {
+      state.vadEnabled = false;
+      if (state.vadRecognition) {
+        try { state.vadRecognition.stop(); } catch (_) {}
+        state.vadRecognition = null;
+      }
+      const btn = document.getElementById('btnVadToggle');
+      btn.textContent = '자동 음성 감지(VAD): 꺼짐';
+      btn.classList.remove('active');
+    }
+
+    async function translateWithPronunciation(spoken, srcLang, dstLang, turn) {
+      const disp = document.getElementById('interpreterDisplay');
+      disp.textContent = '번역 및 발음 가이드 생성 중...';
+      try {
+        const prompt = `Translate from ${srcLang} to ${dstLang}.
+Return ONLY valid JSON in this exact format:
+{"translation":"...","pronunciation":"..."}
+Rules:
+- "translation": natural translated text only.
+- "pronunciation": easy-to-read pronunciation guide for the translated text (e.g., romanization/hangul guide if non-Korean, or concise phonetic guide). Keep empty string if not needed.
+Text:
+${spoken}`;
+        const raw = await callGemini([{ role: 'user', parts: [{ text: prompt }] }]);
+        const cleaned = raw.replace(/```json|```/gi, '').trim();
+        let parsed = { translation: cleaned, pronunciation: '' };
+        try { parsed = JSON.parse(cleaned); } catch (_) {}
+
+        const translated = parsed.translation || cleaned;
+        const pron = parsed.pronunciation || '';
+        disp.textContent = translated;
+        state.lastTranslatedText = translated;
+        state.lastTranslatedLang = dstLang;
+
+        addBubble(
+          'interpBubbles',
+          turn === 'my' ? 'user' : 'ai',
+          turn === 'my' ? `내 말 (${srcLang} → ${dstLang})` : `상대방 말 (${srcLang} → ${dstLang})`,
+          `${spoken}\n⇒ ${translated}`,
+          pron
+        );
+        speakText(translated, dstLang);
+      } catch (err) {
+        disp.textContent = err.message;
+      }
+    }
+
+    function handleSmartPhoto(file) {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = reader.result;
+        const img = document.getElementById('smartPhotoPreview');
+        img.src = dataUrl;
+        img.style.display = 'block';
+        const parts = dataUrl.split(',');
+        state.photoMime = file.type || 'image/jpeg';
+        state.photoBase64 = parts[1] || '';
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function startDictationToText() {
+      playHfpWarmupTone();
+      const Rec = getSpeechRecognition();
+      if (!Rec) return;
+      const srcSel = document.getElementById('smartSrcLang').value;
+      setTimeout(() => {
+        const rec = new Rec();
+        rec.lang = srcSel === 'auto' ? 'ko-KR' : srcSel;
+        rec.onresult = (ev) => {
+          const transcript = ev.results[0][0].transcript;
+          const area = document.getElementById('smartTextInput');
+          area.value = area.value ? `${area.value} ${transcript}` : transcript;
+        };
+        rec.start();
+      }, 600);
+    }
+
+    async function runSmartTranslateAndSummarize() {
+      const dstLang = document.getElementById('smartDstLang').value;
+      const srcLang = document.getElementById('smartSrcLang').value;
+      const userText = document.getElementById('smartTextInput').value.trim();
+
+      if (!state.photoBase64 && !userText) {
+        addBubble('smartBubbles', 'ai', '안내', '사진을 촬영·업로드하거나 텍스트/음성 받아쓰기를 입력해 주세요.');
+        return;
+      }
+
+      const instruction = `당신은 메뉴판·표지판·문서·문장 전문 번역 및 요약 도우미입니다.
+출력 언어: ${dstLang} (원본 언어 힌트: ${srcLang}).
+1) 이미지가 있으면 사진 속 글자(메뉴판, 표지판 등)를 읽고 번역해 주세요.
+2) 핵심 내용을 3줄 이내로 깔끔하게 요약해 주세요.
+3) 중요 주의사항이나 가격·핵심 포인트가 있으면 함께 알려주세요.`;
+
+      const parts = [];
+      if (state.photoBase64) {
+        parts.push({ inlineData: { mimeType: state.photoMime, data: state.photoBase64 } });
+      }
+      parts.push({ text: userText || '이미지의 내용을 번역하고 핵심을 요약해줘.' });
+
+      addBubble('smartBubbles', 'user', state.photoBase64 ? '사진 + 텍스트 요청' : '텍스트 번역 요청', userText || '[사진 번역 및 요약 요청]');
+      try {
+        const result = await callGemini([{ role: 'user', parts }], instruction);
+        addBubble('smartBubbles', 'ai', '번역 및 요약 결과', result);
+        speakText(result, dstLang);
+      } catch (err) {
+        addBubble('smartBubbles', 'ai', '오류', err.message);
+      }
+    }
+
+    function clearSmartAll() {
+      state.photoBase64 = '';
+      const img = document.getElementById('smartPhotoPreview');
+      img.src = '';
+      img.style.display = 'none';
+      document.getElementById('smartTextInput').value = '';
+      clearBox('smartBubbles');
+    }
+
+    function selectPersona(key, btn) {
+      state.persona = key;
+      document.querySelectorAll('.persona-btn').forEach(b => {
+        b.classList.remove('active');
+        b.classList.add('secondary');
+      });
+      btn.classList.remove('secondary');
+      btn.classList.add('active');
+    }
+
+    function startAssistantVoice() {
+      playHfpWarmupTone();
+      const Rec = getSpeechRecognition();
+      if (!Rec) return;
+      setTimeout(() => {
+        const rec = new Rec();
+        rec.lang = 'ko-KR';
+        rec.onresult = (ev) => {
+          document.getElementById('assistantInput').value = ev.results[0][0].transcript;
+          sendAssistantMessage();
+        };
+        rec.start();
+      }, 600);
+    }
+
+    async function sendAssistantMessage() {
+      const input = document.getElementById('assistantInput');
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+      addBubble('assistantBubbles', 'user', '나', text);
+
+      const sysPrompt = `${PERSONAS[state.persona]} 답변은 2~4문장 이내의 자연스러운 구어체로 작성하세요.`;
+      try {
+        const reply = await callGemini([{ role: 'user', parts: [{ text }] }], sysPrompt);
+        addBubble('assistantBubbles', 'ai', `AI 비서 (${state.persona})`, reply);
+        speakText(reply, 'ko-KR');
+      } catch (err) {
+        addBubble('assistantBubbles', 'ai', '오류', err.message);
+      }
     }
 
     async function refreshMicsAndMeter() {
@@ -479,300 +772,18 @@
           analyser.getByteFrequencyData(data);
           const avg = data.reduce((a, b) => a + b, 0) / data.length;
           document.getElementById('micMeter').style.width = Math.min(100, Math.round(avg * 1.4)) + '%';
-          if (Date.now() - start < 5000) requestAnimationFrame(tick);
+          if (Date.now() - start < 4000) requestAnimationFrame(tick);
           else { stream.getTracks().forEach(t => t.stop()); audioCtx.close(); }
         };
         tick();
-        document.getElementById('diagStatus').textContent = `마이크 ${mics.length}개 감지됨. 5초간 입력 레벨을 측정합니다.`;
+        document.getElementById('diagStatus').textContent = `마이크 ${mics.length}개 감지됨 · 입력 레벨 진단 중`;
       } catch (err) {
-        document.getElementById('diagStatus').textContent = '마이크 접근 오류: ' + err.message;
+        document.getElementById('diagStatus').textContent = '마이크 오류: ' + err.message;
       }
     }
 
     function testAirPodsTts() {
       speakText('에어팟 프로 A2084 음성 출력 테스트입니다.', 'ko-KR');
-    }
-
-    function speakText(text, lang = 'ko-KR', onEnd = null) {
-      if (!('speechSynthesis' in window)) { if (onEnd) onEnd(); return; }
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = lang;
-      u.rate = state.ttsRate;
-      if (onEnd) u.onend = onEnd;
-      u.onerror = () => { if (onEnd) onEnd(); };
-      window.speechSynthesis.speak(u);
-    }
-
-    function getSpeechRecognition() {
-      return window.SpeechRecognition || window.webkitSpeechRecognition || null;
-    }
-
-    async function callGemini(model, contents, systemInstruction = '', useSearch = false) {
-      if (!state.apiKey) {
-        throw new Error('설정 탭에서 Gemini API 키를 먼저 입력해 주세요.');
-      }
-      const targetModel = model || MODEL_35_FLASH_LITE;
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent?key=${encodeURIComponent(state.apiKey)}`;
-      const body = { contents };
-      if (systemInstruction) {
-        body.systemInstruction = { parts: [{ text: systemInstruction }] };
-      }
-      if (useSearch) {
-        body.tools = [{ google_search: {} }];
-      }
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error?.message || 'Gemini API 호출 실패');
-      return json.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('').trim() || '';
-    }
-
-    function appendLog(boxId, meta, body) {
-      const box = document.getElementById(boxId);
-      const item = document.createElement('div');
-      item.className = 'log-item';
-      item.innerHTML = `<div class="log-meta">${meta}</div><div>${body}</div>`;
-      box.prepend(item);
-    }
-
-    function clearBox(boxId) {
-      document.getElementById(boxId).innerHTML = '';
-    }
-
-    function toggleFlip() {
-      document.getElementById('interpreterDisplay').classList.toggle('flipped');
-    }
-
-    function speakLastInterpreter() {
-      if (state.lastInterpText) speakText(state.lastInterpText, state.lastInterpLang);
-    }
-
-    function startInterpreterTurn(turn) {
-      const badge = document.getElementById('routeBadge');
-      badge.textContent = turn === 'my'
-        ? '내 차례: AirPods HFP (0.6s 대기)'
-        : '상대 차례: iPhone 마이크 → AirPods';
-      playHfpWarmupTone();
-
-      const Rec = getSpeechRecognition();
-      const disp = document.getElementById('interpreterDisplay');
-      if (!Rec) {
-        disp.textContent = '이 브라우저는 음성인식을 지원하지 않습니다. 아래 입력창을 이용해 주세요.';
-        return;
-      }
-      disp.textContent = 'Bluetooth 경로 전환 중... 잠시만 기다리세요';
-      setTimeout(() => {
-        const rec = new Rec();
-        const srcLang = turn === 'my' ? document.getElementById('myLang').value : document.getElementById('peerLang').value;
-        const dstLang = turn === 'my' ? document.getElementById('peerLang').value : document.getElementById('myLang').value;
-        rec.lang = srcLang;
-        rec.interimResults = false;
-        disp.textContent = turn === 'my' ? '말씀하세요 (AirPods 마이크)...' : '상대방 말씀을 듣는 중 (iPhone 마이크)...';
-        rec.onresult = async (ev) => {
-          const spoken = ev.results[0][0].transcript;
-          await processTranslation(spoken, srcLang, dstLang, turn);
-        };
-        rec.onerror = (e) => {
-          disp.textContent = '음성 인식 오류: ' + e.error;
-        };
-        rec.start();
-      }, 600);
-    }
-
-    async function runManualInterp() {
-      const input = document.getElementById('manualInterpInput');
-      const text = input.value.trim();
-      if (!text) return;
-      input.value = '';
-      const srcLang = document.getElementById('myLang').value;
-      const dstLang = document.getElementById('peerLang').value;
-      await processTranslation(text, srcLang, dstLang, 'my');
-    }
-
-    async function processTranslation(text, srcLang, dstLang, turn) {
-      const disp = document.getElementById('interpreterDisplay');
-      disp.textContent = '번역 중...';
-      try {
-        const prompt = `Translate the following text from ${srcLang} to ${dstLang}. Output ONLY the natural translated text without quotes or explanations:\n${text}`;
-        const translated = await callGemini(state.fastModel, [{ role: 'user', parts: [{ text: prompt }] }]);
-        disp.textContent = translated;
-        state.lastInterpText = translated;
-        state.lastInterpLang = dstLang;
-        state.lastInterpTurn = turn;
-        appendLog('interpLog', turn === 'my' ? '내 말 → 상대' : '상대 말 → 내 화면', `<b>원문:</b> ${text}<br><b>번역:</b> ${translated}`);
-        if (turn === 'peer') {
-          speakText(translated, dstLang);
-        }
-      } catch (err) {
-        disp.textContent = err.message;
-      }
-    }
-
-    function toggleLecture() {
-      const btn = document.getElementById('btnLectureToggle');
-      if (state.lectureRunning) {
-        state.lectureRunning = false;
-        state.speechQueue = [];
-        if (state.lectureRecognition) state.lectureRecognition.stop();
-        btn.textContent = '실시간 강연 번역 시작';
-        btn.classList.remove('active');
-        return;
-      }
-      const Rec = getSpeechRecognition();
-      if (!Rec) {
-        appendLog('lectureLog', '알림', '음성인식 API를 지원하지 않는 환경입니다.');
-        return;
-      }
-      state.lectureRunning = true;
-      btn.textContent = '강연 번역 중지';
-      btn.classList.add('active');
-
-      const rec = new Rec();
-      rec.lang = document.getElementById('lectureSrcLang').value;
-      rec.continuous = true;
-      rec.interimResults = false;
-      rec.onresult = async (ev) => {
-        const idx = ev.resultIndex;
-        const phrase = ev.results[idx][0].transcript.trim();
-        if (!phrase) return;
-        const dstLang = document.getElementById('lectureDstLang').value;
-        try {
-          const translated = await callGemini(
-            state.fastModel,
-            [{ role: 'user', parts: [{ text: `Translate concisely to ${dstLang}. Output ONLY translation:\n${phrase}` }] }]
-          );
-          appendLog('lectureLog', '실시간 자막', `${phrase} → <b>${translated}</b>`);
-          enqueueLectureSpeech(translated, dstLang);
-        } catch (err) {
-          appendLog('lectureLog', '오류', err.message);
-        }
-      };
-      rec.onend = () => {
-        if (state.lectureRunning) {
-          try { rec.start(); } catch (_) {}
-        }
-      };
-      state.lectureRecognition = rec;
-      rec.start();
-    }
-
-    function enqueueLectureSpeech(text, lang) {
-      const skipOld = document.getElementById('queueSkipCheck').checked;
-      if (skipOld && state.speechQueue.length > 0) {
-        state.speechQueue = [{ text, lang }];
-      } else {
-        state.speechQueue.push({ text, lang });
-      }
-      drainSpeechQueue();
-    }
-
-    function drainSpeechQueue() {
-      if (state.isSpeakingQueue || state.speechQueue.length === 0) return;
-      state.isSpeakingQueue = true;
-      const next = state.speechQueue.shift();
-      speakText(next.text, next.lang, () => {
-        state.isSpeakingQueue = false;
-        drainSpeechQueue();
-      });
-    }
-
-    function handlePhotoFile(file) {
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        const dataUrl = reader.result;
-        const img = document.getElementById('photoPreview');
-        img.src = dataUrl;
-        img.style.display = 'block';
-        const parts = dataUrl.split(',');
-        state.photoMime = file.type || 'image/jpeg';
-        state.photoBase64 = parts[1] || '';
-        if (document.getElementById('autoPhotoPromptCheck').checked) {
-          const qInput = document.getElementById('photoQuestion');
-          qInput.focus();
-          qInput.select();
-        }
-      };
-      reader.readAsDataURL(file);
-    }
-
-    async function pasteImageFromClipboard() {
-      try {
-        const items = await navigator.clipboard.read();
-        for (const item of items) {
-          const type = item.types.find(t => t.startsWith('image/'));
-          if (type) {
-            const blob = await item.getType(type);
-            handlePhotoFile(blob);
-            return;
-          }
-        }
-        appendLog('photoLog', '안내', '클립보드에 이미지가 없습니다.');
-      } catch (err) {
-        appendLog('photoLog', '안내', '붙여넣기 권한이 없거나 텍스트/이미지 입력창에서 직접 붙여넣어 주세요.');
-      }
-    }
-
-    async function askAboutPhoto() {
-      if (!state.photoBase64) {
-        appendLog('photoLog', '안내', '먼저 사진을 촬영하거나 불러와 주세요.');
-        return;
-      }
-      const q = document.getElementById('photoQuestion').value.trim() || '사진을 설명해줘.';
-      appendLog('photoLog', '질문', q);
-      try {
-        const ans = await callGemini(state.smartModel, [{
-          role: 'user',
-          parts: [
-            { inlineData: { mimeType: state.photoMime, data: state.photoBase64 } },
-            { text: q }
-          ]
-        }], '짧고 명확한 구어체로 한국어로 답변하세요.');
-        appendLog('photoLog', 'Gemini 답변', ans);
-        speakText(ans, 'ko-KR');
-      } catch (err) {
-        appendLog('photoLog', '오류', err.message);
-      }
-    }
-
-    function startChatVoice() {
-      playHfpWarmupTone();
-      const Rec = getSpeechRecognition();
-      if (!Rec) return;
-      setTimeout(() => {
-        const rec = new Rec();
-        rec.lang = 'ko-KR';
-        rec.onresult = (ev) => {
-          document.getElementById('chatInput').value = ev.results[0][0].transcript;
-          sendChat();
-        };
-        rec.start();
-      }, 600);
-    }
-
-    async function sendChat() {
-      const input = document.getElementById('chatInput');
-      const text = input.value.trim();
-      if (!text) return;
-      input.value = '';
-      appendLog('chatLog', '나', text);
-      const useSearch = document.getElementById('webSearchToggle').checked;
-      try {
-        const reply = await callGemini(
-          state.smartModel,
-          [{ role: 'user', parts: [{ text }] }],
-          'AirPods Pro로 듣기 좋게 2~3문장 이내의 짧은 자연스러운 구어체로 답하세요.',
-          useSearch
-        );
-        appendLog('chatLog', 'AI', reply);
-        speakText(reply, 'ko-KR');
-      } catch (err) {
-        appendLog('chatLog', '오류', err.message);
-      }
     }
 
     init();
