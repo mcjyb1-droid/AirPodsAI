@@ -91,11 +91,6 @@
       background: var(--accent-2);
       color: #052e16;
     }
-    button.danger {
-      background: rgba(239, 68, 68, 0.18);
-      color: #fca5a5;
-      border: 1px solid rgba(239, 68, 68, 0.35);
-    }
     .big-display {
       margin-top: 10px;
       padding: 16px;
@@ -339,15 +334,13 @@
       <div>
         <label class="brand-sub">빠른 통역·강연 모델</label>
         <select id="fastModelSelect" onchange="saveSettings()">
-          <option value="gemini-2.5-flash-lite" selected>gemini-2.5-flash-lite</option>
-          <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+          <option value="gemini-3.5-flash-lite" selected>gemini-3.5-flash-lite</option>
         </select>
       </div>
       <div>
         <label class="brand-sub">사진·AI 대화 모델</label>
         <select id="smartModelSelect" onchange="saveSettings()">
-          <option value="gemini-2.5-flash" selected>gemini-2.5-flash</option>
-          <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option>
+          <option value="gemini-3.5-flash-lite" selected>gemini-3.5-flash-lite</option>
         </select>
       </div>
     </div>
@@ -387,10 +380,11 @@
   </nav>
 
   <script>
+    const MODEL_35_FLASH_LITE = 'gemini-3.5-flash-lite';
     const state = {
       apiKey: localStorage.getItem('airpodsai_key') || '',
-      fastModel: localStorage.getItem('airpodsai_fast') || 'gemini-2.5-flash-lite',
-      smartModel: localStorage.getItem('airpodsai_smart') || 'gemini-2.5-flash',
+      fastModel: MODEL_35_FLASH_LITE,
+      smartModel: MODEL_35_FLASH_LITE,
       micId: localStorage.getItem('airpodsai_mic') || '',
       ttsRate: parseFloat(localStorage.getItem('airpodsai_rate') || '1.0'),
       photoBase64: '',
@@ -405,9 +399,11 @@
     };
 
     function init() {
+      localStorage.setItem('airpodsai_fast', MODEL_35_FLASH_LITE);
+      localStorage.setItem('airpodsai_smart', MODEL_35_FLASH_LITE);
       document.getElementById('apiKeyInput').value = state.apiKey;
-      document.getElementById('fastModelSelect').value = state.fastModel;
-      document.getElementById('smartModelSelect').value = state.smartModel;
+      document.getElementById('fastModelSelect').value = MODEL_35_FLASH_LITE;
+      document.getElementById('smartModelSelect').value = MODEL_35_FLASH_LITE;
       document.getElementById('ttsRateSelect').value = String(state.ttsRate);
       document.addEventListener('paste', (e) => {
         const item = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/'));
@@ -417,13 +413,13 @@
 
     function saveSettings() {
       state.apiKey = document.getElementById('apiKeyInput').value.trim();
-      state.fastModel = document.getElementById('fastModelSelect').value;
-      state.smartModel = document.getElementById('smartModelSelect').value;
+      state.fastModel = MODEL_35_FLASH_LITE;
+      state.smartModel = MODEL_35_FLASH_LITE;
       state.micId = document.getElementById('micDeviceSelect').value;
       state.ttsRate = parseFloat(document.getElementById('ttsRateSelect').value || '1.0');
       localStorage.setItem('airpodsai_key', state.apiKey);
-      localStorage.setItem('airpodsai_fast', state.fastModel);
-      localStorage.setItem('airpodsai_smart', state.smartModel);
+      localStorage.setItem('airpodsai_fast', MODEL_35_FLASH_LITE);
+      localStorage.setItem('airpodsai_smart', MODEL_35_FLASH_LITE);
       localStorage.setItem('airpodsai_mic', state.micId);
       localStorage.setItem('airpodsai_rate', String(state.ttsRate));
     }
@@ -516,7 +512,8 @@
       if (!state.apiKey) {
         throw new Error('설정 탭에서 Gemini API 키를 먼저 입력해 주세요.');
       }
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(state.apiKey)}`;
+      const targetModel = model || MODEL_35_FLASH_LITE;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent?key=${encodeURIComponent(state.apiKey)}`;
       const body = { contents };
       if (systemInstruction) {
         body.systemInstruction = { parts: [{ text: systemInstruction }] };
