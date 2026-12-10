@@ -108,9 +108,16 @@
     }
     .live-cam-top video {
       width: 100%;
-      max-height: 230px;
+      height: 195px;
       object-fit: cover;
       display: block;
+    }
+    .live-stage.live-active-mode .live-cam-top video {
+      height: 185px;
+    }
+    .live-stage.live-active-mode .live-chat-scroll {
+      max-height: 320px;
+      min-height: 230px;
     }
     .live-badge-bar {
       position: absolute;
@@ -157,7 +164,7 @@
       color: #bae6fd;
     }
     .live-chat-scroll {
-      max-height: 250px;
+      max-height: 280px; min-height: 190px;
       overflow-y: auto;
       padding: 10px 12px;
       display: flex;
@@ -696,12 +703,65 @@
       }
     }
 
-    function speakText(text, lang = 'ko-KR') {
-      if (!('speechSynthesis' in window) || !text) return;
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text);
+    let isSpeakingReply = false;
+
+    function speakText(text, lang = 'ko-KR', onDone = null) {
+      if (!('speechSynthesis' in window) || !text) {
+        if (onDone) onDone();
+        return;
+      }
+      try {
+        window.speechSynthesis.cancel();
+      } catch (_) {}
+
+      const cleanText = String(text).replace(/[*#`_~]/g, '').trim();
+      if (!cleanText) {
+        if (onDone) onDone();
+        return;
+      }
+
+      isSpeakingReply = true;
+      const u = new SpeechSynthesisUtterance(cleanText);
       u.lang = lang;
-      u.rate = state.ttsRate;
+      u.rate = state.ttsRate || 1.0;
+      u.volume = 1.0;
+
+      // Pick best matching voice if available
+      try {
+        const voices = window.speechSynthesis.getVoices() || [];
+        const matched = voices.find(v => v.lang && v.lang.toLowerCase().startsWith(lang.slice(0, 2).toLowerCase()));
+        if (matched) u.voice = matched;
+      } catch (_) {}
+
+      let finished = false;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        isSpeakingReply = false;
+        if (onDone) onDone();
+      };
+
+      u.onend = finish;
+      u.onerror = finish;
+
+      // Safety fallback in case iOS Safari drops onend event
+      const estMs = Math.min(15000, Math.max(2500, cleanText.length * 110));
+      const timer = setTimeout(finish, estMs);
+      const origFinish = finish;
+      const wrappedFinish = () => {
+        clearTimeout(timer);
+        origFinish();
+      };
+      u.onend = wrappedFinish;
+      u.onerror = wrappedFinish;
+
+      // Wake audio session before speaking on iOS
+      if (sharedAudioCtx && sharedAudioCtx.state === 'suspended') {
+        sharedAudioCtx.resume().catch(() => {});
+      }
+      if (window.speechSynthesis.paused) {
+        try { window.speechSynthesis.resume(); } catch (_) {}
+      }
       window.speechSynthesis.speak(u);
     }
 
@@ -980,6 +1040,8 @@ ${spoken}`;
       }
 
       isLiveVoiceRunning = true;
+      const stageEl = document.getElementById(targetTab === 'smart' ? 'smartLiveStage' : 'assistantLiveStage');
+      if (stageEl) stageEl.classList.add('active-stage', 'live-active-mode');
       const btn = document.getElementById('btnAssistantVoice');
       if (btn && targetTab === 'assistant') {
         btn.textContent = 'Gemini Live 음성 끄기';
@@ -1021,8 +1083,25 @@ ${spoken}`;
           if (!spokenQuestion || isProcessingTurn) return;
 
           isProcessingTurn = true;
+          const pausedForSpeech = isLiveVoiceRunning;
+          if (pausedForSpeech) {
+            isLiveVoiceRunning = false;
+          }
+          if (activeSpeechRec) {
+            try { activeSpeechRec.stop(); } catch (_) {}
+          }
           setLiveStatus(targetTab, spokenQuestion, false, false);
           const liveFrame = captureCurrentCameraFrame(targetTab);
+
+          const resumeAfterSpeak = () => {
+            isProcessingTurn = false;
+            if (pausedForSpeech) {
+              isLiveVoiceRunning = true;
+              setTimeout(() => {
+                if (isLiveVoiceRunning) spawnRecognizer();
+              }, 350);
+            }
+          };
 
           if (targetTab === 'smart') {
             const dstLang = document.getElementById('smartDstLang').value;
@@ -1039,12 +1118,11 @@ ${spoken}`;
               );
               appendLiveScrollMessage('smart', 'ai', 'AI 답변', ans);
               addBubble('smartBubbles', 'ai', '카메라 음성 답변', ans);
-              speakText(ans, dstLang);
+              speakText(ans, dstLang, resumeAfterSpeak);
             } catch (err) {
               appendLiveScrollMessage('smart', 'ai', '오류', err.message);
               addBubble('smartBubbles', 'ai', 'API 오류', err.message);
-            } finally {
-              isProcessingTurn = false;
+              resumeAfterSpeak();
             }
           } else {
             appendLiveScrollMessage('assistant', 'user', liveFrame ? '나 (음성 + 카메라)' : '나 (음성)', spokenQuestion);
@@ -1059,12 +1137,11 @@ ${spoken}`;
               );
               appendLiveScrollMessage('assistant', 'ai', `AI 비서 (${state.persona})`, reply);
               addBubble('assistantBubbles', 'ai', `AI 비서 (${state.persona})`, reply);
-              speakText(reply, 'ko-KR');
+              speakText(reply, 'ko-KR', resumeAfterSpeak);
             } catch (err) {
               appendLiveScrollMessage('assistant', 'ai', '오류', err.message);
               addBubble('assistantBubbles', 'ai', 'API 오류', err.message);
-            } finally {
-              isProcessingTurn = false;
+              resumeAfterSpeak();
             }
           }
         };
