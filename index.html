@@ -3,8 +3,6 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>AirPodsAI — iPhone 17 Pro & AirPods Pro (A2084)</title>
   <style>
     :root {
@@ -402,7 +400,7 @@
     </div>
 
     <div class="meter-wrap"><div class="meter-bar" id="micMeter"></div></div>
-    <div class="status-note" id="diagStatus">기본 모델: gemini-3.5-flash-lite · AirPods Pro (A2084) 연결 확인 후 사용하세요.</div>
+    <div class="status-note" id="diagStatus">기본 모델: gemini-3.5-flash-lite · 일반 Safari 탭에서 열면 카메라+음성 인식이 가장 안정적으로 동작합니다.</div>
   </section>
 
   <canvas id="captureCanvas" class="hidden"></canvas>
@@ -492,12 +490,14 @@
         if (targetTab === 'smart') {
           const video = document.getElementById('smartLiveVideo');
           video.srcObject = stream;
+          await video.play();
           document.getElementById('smartLiveBox').style.display = 'block';
           document.getElementById('btnLiveCamSmart').textContent = '후면 카메라 끄기';
           document.getElementById('btnLiveCamSmart').classList.add('active');
         } else if (targetTab === 'assistant') {
           const video = document.getElementById('assistantLiveVideo');
           video.srcObject = stream;
+          await video.play();
           document.getElementById('assistantLiveBox').style.display = 'block';
           document.getElementById('btnLiveCamAssistant').textContent = '후면 카메라 끄기';
           document.getElementById('btnLiveCamAssistant').classList.add('active');
@@ -642,7 +642,7 @@
         };
         rec.onerror = (e) => { disp.textContent = '음성 인식 오류: ' + e.error; };
         rec.start();
-      }, 600);
+      }, 650);
     }
 
     function toggleVadMode() {
@@ -759,22 +759,36 @@ ${spoken}`;
           area.value = area.value ? `${area.value} ${transcript}` : transcript;
         };
         rec.start();
-      }, 600);
+      }, 650);
     }
 
     async function askVoiceWithRearCamera(targetTab) {
-      const liveFrame = captureCurrentCameraFrame(targetTab);
-      if (!liveFrame && targetTab === 'smart' && !state.photoBase64) {
-        addBubble('smartBubbles', 'ai', '안내', '먼저 "후면 카메라 켜기"를 눌러 카메라 화면을 띄운 뒤 음성으로 질문해 주세요.');
+      const listId = targetTab === 'smart' ? 'smartBubbles' : 'assistantBubbles';
+      const Rec = getSpeechRecognition();
+      if (!Rec) {
+        addBubble(listId, 'ai', '오류', '현재 브라우저에서는 음성인식 API가 제한됩니다. 일반 Safari 브라우저에서 직접 열어 주세요.');
         return;
       }
+
+      const liveFrame = captureCurrentCameraFrame(targetTab);
+      const wasCameraOn = Boolean(liveFrame);
+      if (wasCameraOn) {
+        stopLiveRearCamera();
+      }
+
+      if (!liveFrame && targetTab === 'smart' && !state.photoBase64) {
+        addBubble('smartBubbles', 'ai', '안내', '먼저 "후면 카메라 켜기"로 화면을 비추거나 사진을 불러온 뒤 눌러 주세요.');
+        return;
+      }
+
       playHfpWarmupTone();
-      const Rec = getSpeechRecognition();
-      if (!Rec) return;
+      addBubble(listId, 'ai', '듣는 중...', 'AirPods 프로 신호음 후 말씀하세요.');
 
       setTimeout(() => {
         const rec = new Rec();
         rec.lang = 'ko-KR';
+        rec.interimResults = false;
+
         rec.onresult = async (ev) => {
           const spokenQuestion = ev.results[0][0].transcript.trim();
           if (!spokenQuestion) return;
@@ -782,39 +796,51 @@ ${spoken}`;
           if (targetTab === 'smart') {
             const dstLang = document.getElementById('smartDstLang').value;
             const imgData = liveFrame || (state.photoBase64 ? { mimeType: state.photoMime, data: state.photoBase64 } : null);
-            addBubble('smartBubbles', 'user', '음성 + 후면 카메라 질문', spokenQuestion);
+            addBubble('smartBubbles', 'user', '음성 + 카메라 질문', spokenQuestion);
             const parts = [];
             if (imgData) parts.push({ inlineData: imgData });
             parts.push({ text: spokenQuestion });
             try {
               const ans = await callGemini(
                 [{ role: 'user', parts }],
-                `현재 보이는 카메라 화면(메뉴판·표지판·문서 등)을 바탕으로 음성 질문에 ${dstLang}로 번역·요약·답변하세요. AirPods Pro로 듣기 좋게 간결하게 답하세요.`
+                `첨부된 카메라 화면을 바탕으로 음성 질문에 ${dstLang}로 번역·요약·답변하세요. AirPods Pro로 듣기 좋게 간결하게 답하세요.`
               );
               addBubble('smartBubbles', 'ai', '카메라 음성 답변', ans);
               speakText(ans, dstLang);
             } catch (err) {
-              addBubble('smartBubbles', 'ai', '오류', err.message);
+              addBubble('smartBubbles', 'ai', 'API 오류', err.message);
             }
           } else {
-            addBubble('assistantBubbles', 'user', liveFrame ? '음성 + 후면 카메라' : '음성 질문', spokenQuestion);
+            addBubble('assistantBubbles', 'user', liveFrame ? '음성 + 카메라' : '음성 질문', spokenQuestion);
             const parts = [];
             if (liveFrame) parts.push({ inlineData: liveFrame });
             parts.push({ text: spokenQuestion });
             try {
               const reply = await callGemini(
                 [{ role: 'user', parts }],
-                `${PERSONAS[state.persona]} 현재 카메라에 보이는 장면이 있다면 참고하여 2~4문장 이내의 자연스러운 구어체로 답하세요.`
+                `${PERSONAS[state.persona]} 첨부된 카메라 화면이 있다면 참고하여 2~4문장 이내의 자연스러운 구어체로 답하세요.`
               );
               addBubble('assistantBubbles', 'ai', `AI 비서 (${state.persona})`, reply);
               speakText(reply, 'ko-KR');
             } catch (err) {
-              addBubble('assistantBubbles', 'ai', '오류', err.message);
+              addBubble('assistantBubbles', 'ai', 'API 오류', err.message);
             }
           }
+          if (wasCameraOn) toggleLiveRearCamera(targetTab);
         };
-        rec.start();
-      }, 600);
+
+        rec.onerror = (e) => {
+          addBubble(listId, 'ai', '음성인식 오류', `오류 코드: ${e.error} (마이크 권한 또는 키보드 받아쓰기 활성 여부를 확인하세요)`);
+          if (wasCameraOn) toggleLiveRearCamera(targetTab);
+        };
+
+        try {
+          rec.start();
+        } catch (err) {
+          addBubble(listId, 'ai', '시작 실패', err.message);
+          if (wasCameraOn) toggleLiveRearCamera(targetTab);
+        }
+      }, 650);
     }
 
     async function runSmartTranslateAndSummarize() {
