@@ -544,20 +544,34 @@
       return base64 ? { mimeType: 'image/jpeg', data: base64 } : null;
     }
 
-    function playHfpWarmupTone() {
+    let sharedAudioCtx = null;
+
+    async function playHfpWarmupTone() {
       try {
         if (navigator.vibrate) navigator.vibrate(35);
-        const ctx = new (window.AudioContext || window.webkitAudioContext)();
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!sharedAudioCtx) {
+          sharedAudioCtx = new AudioCtx();
+        }
+        if (sharedAudioCtx.state === 'suspended') {
+          await sharedAudioCtx.resume();
+        }
+        const now = sharedAudioCtx.currentTime;
+        const osc = sharedAudioCtx.createOscillator();
+        const gain = sharedAudioCtx.createGain();
         osc.type = 'sine';
-        osc.frequency.value = 760;
-        gain.gain.value = 0.04;
+        osc.frequency.setValueAtTime(880, now);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.exponentialRampToValueAtTime(0.18, now + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.16);
         osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start();
-        setTimeout(() => { osc.stop(); ctx.close(); }, 110);
-      } catch (_) {}
+        gain.connect(sharedAudioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.17);
+      } catch (err) {
+        console.warn('Warmup tone error:', err);
+      }
     }
 
     function speakText(text, lang = 'ko-KR') {
