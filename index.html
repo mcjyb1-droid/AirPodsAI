@@ -762,12 +762,31 @@ ${spoken}`;
       }, 650);
     }
 
+    let activeSpeechRec = null;
+
+    function stopActiveSpeechRec() {
+      if (activeSpeechRec) {
+        try { activeSpeechRec.abort(); } catch (_) {}
+        activeSpeechRec = null;
+      }
+    }
+
     async function askVoiceWithRearCamera(targetTab) {
       const listId = targetTab === 'smart' ? 'smartBubbles' : 'assistantBubbles';
       const Rec = getSpeechRecognition();
       if (!Rec) {
         addBubble(listId, 'ai', '오류', '현재 브라우저에서는 음성인식 API가 제한됩니다. 일반 Safari 브라우저에서 직접 열어 주세요.');
         return;
+      }
+
+      if (activeSpeechRec) {
+        stopActiveSpeechRec();
+        addBubble(listId, 'ai', '취소됨', '이전 음성 인식을 중단했습니다. 다시 눌러 주세요.');
+        return;
+      }
+
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
       }
 
       const liveFrame = captureCurrentCameraFrame(targetTab);
@@ -786,12 +805,23 @@ ${spoken}`;
 
       setTimeout(() => {
         const rec = new Rec();
+        activeSpeechRec = rec;
         rec.lang = 'ko-KR';
         rec.interimResults = false;
+        rec.maxAlternatives = 1;
+
+        const finishRec = async () => {
+          activeSpeechRec = null;
+          if (wasCameraOn) await toggleLiveRearCamera(targetTab);
+        };
 
         rec.onresult = async (ev) => {
-          const spokenQuestion = ev.results[0][0].transcript.trim();
-          if (!spokenQuestion) return;
+          const spokenQuestion = ev.results?.[0]?.[0]?.transcript?.trim() || '';
+          activeSpeechRec = null;
+          if (!spokenQuestion) {
+            if (wasCameraOn) await toggleLiveRearCamera(targetTab);
+            return;
+          }
 
           if (targetTab === 'smart') {
             const dstLang = document.getElementById('smartDstLang').value;
@@ -826,21 +856,32 @@ ${spoken}`;
               addBubble('assistantBubbles', 'ai', 'API 오류', err.message);
             }
           }
-          if (wasCameraOn) toggleLiveRearCamera(targetTab);
+          if (wasCameraOn) await toggleLiveRearCamera(targetTab);
         };
 
-        rec.onerror = (e) => {
-          addBubble(listId, 'ai', '음성인식 오류', `오류 코드: ${e.error} (마이크 권한 또는 키보드 받아쓰기 활성 여부를 확인하세요)`);
-          if (wasCameraOn) toggleLiveRearCamera(targetTab);
+        rec.onerror = async (e) => {
+          activeSpeechRec = null;
+          const reason = e.error === 'aborted'
+            ? '음성 인식이 중단되었습니다(Dynamic Island 마이크 점유 또는 빠른 재실행 가능). 잠시 뒤 한 번만 눌러 말씀해 주세요.'
+            : `오류 코드: ${e.error} (마이크 권한 또는 키보드 받아쓰기 활성 여부를 확인하세요)`;
+          addBubble(listId, 'ai', '음성인식 안내', reason);
+          if (wasCameraOn) await toggleLiveRearCamera(targetTab);
+        };
+
+        rec.onend = () => {
+          if (activeSpeechRec === rec) {
+            activeSpeechRec = null;
+          }
         };
 
         try {
           rec.start();
         } catch (err) {
+          activeSpeechRec = null;
           addBubble(listId, 'ai', '시작 실패', err.message);
           if (wasCameraOn) toggleLiveRearCamera(targetTab);
         }
-      }, 650);
+      }, 850);
     }
 
     async function runSmartTranslateAndSummarize() {
