@@ -704,65 +704,131 @@
     }
 
     let isSpeakingReply = false;
+    let ttsQueueTimer = null;
+    let ttsKeepAliveTimer = null;
+    let ttsSessionId = 0;
+
+    function stopSpeakingText() {
+      ttsSessionId += 1;
+      isSpeakingReply = false;
+      if (ttsQueueTimer) { clearTimeout(ttsQueueTimer); ttsQueueTimer = null; }
+      if (ttsKeepAliveTimer) { clearInterval(ttsKeepAliveTimer); ttsKeepAliveTimer = null; }
+      if ('speechSynthesis' in window) {
+        try { window.speechSynthesis.cancel(); } catch (_) {}
+      }
+    }
+
+    function splitTextForTts(rawText, maxLen = 110) {
+      const cleaned = String(rawText || '')
+        .replace(/[*#`_~]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!cleaned) return [];
+
+      // Split by sentence endings or commas/newlines first
+      const roughParts = cleaned.split(/(?<=[.!?。！？
+])\s+|(?<=,|،|、)\s+/);
+      const chunks = [];
+      for (const part of roughParts) {
+        const s = part.trim();
+        if (!s) continue;
+        if (s.length <= maxLen) {
+          chunks.push(s);
+        } else {
+          // Break long segments at spaces near maxLen
+          let rest = s;
+          while (rest.length > maxLen) {
+            let cut = rest.lastIndexOf(' ', maxLen);
+            if (cut < Math.floor(maxLen * 0.4)) cut = maxLen;
+            chunks.push(rest.slice(0, cut).trim());
+            rest = rest.slice(cut).trim();
+          }
+          if (rest) chunks.push(rest);
+        }
+      }
+      return chunks.length ? chunks : [cleaned];
+    }
 
     function speakText(text, lang = 'ko-KR', onDone = null) {
+      stopSpeakingText();
       if (!('speechSynthesis' in window) || !text) {
         if (onDone) onDone();
         return;
       }
-      try {
-        window.speechSynthesis.cancel();
-      } catch (_) {}
 
-      const cleanText = String(text).replace(/[*#`_~]/g, '').trim();
-      if (!cleanText) {
+      const chunks = splitTextForTts(text, 110);
+      if (!chunks.length) {
         if (onDone) onDone();
         return;
       }
 
+      const mySession = ttsSessionId;
       isSpeakingReply = true;
-      const u = new SpeechSynthesisUtterance(cleanText);
-      u.lang = lang;
-      u.rate = state.ttsRate || 1.0;
-      u.volume = 1.0;
 
-      // Pick best matching voice if available
-      try {
-        const voices = window.speechSynthesis.getVoices() || [];
-        const matched = voices.find(v => v.lang && v.lang.toLowerCase().startsWith(lang.slice(0, 2).toLowerCase()));
-        if (matched) u.voice = matched;
-      } catch (_) {}
+      if (sharedAudioCtx && sharedAudioCtx.state === 'suspended') {
+        sharedAudioCtx.resume().catch(() => {});
+      }
 
-      let finished = false;
-      const finish = () => {
-        if (finished) return;
-        finished = true;
+      // Keep iOS speechSynthesis awake during multi-chunk playback
+      ttsKeepAliveTimer = setInterval(() => {
+        if (mySession !== ttsSessionId || !isSpeakingReply) return;
+        try {
+          if (window.speechSynthesis.paused) {
+            window.speechSynthesis.resume();
+          }
+        } catch (_) {}
+      }, 1500);
+
+      let voices = [];
+      try { voices = window.speechSynthesis.getVoices() || []; } catch (_) {}
+      const matchedVoice = voices.find(v => v.lang && v.lang.toLowerCase().startsWith(lang.slice(0, 2).toLowerCase()));
+
+      let idx = 0;
+      const doneAll = () => {
+        if (mySession !== ttsSessionId) return;
+        if (ttsQueueTimer) { clearTimeout(ttsQueueTimer); ttsQueueTimer = null; }
+        if (ttsKeepAliveTimer) { clearInterval(ttsKeepAliveTimer); ttsKeepAliveTimer = null; }
         isSpeakingReply = false;
         if (onDone) onDone();
       };
 
-      u.onend = finish;
-      u.onerror = finish;
+      const speakNextChunk = () => {
+        if (mySession !== ttsSessionId) return;
+        if (idx >= chunks.length) {
+          doneAll();
+          return;
+        }
+        const chunkText = chunks[idx++];
+        const u = new SpeechSynthesisUtterance(chunkText);
+        u.lang = lang;
+        u.rate = state.ttsRate || 1.0;
+        u.volume = 1.0;
+        if (matchedVoice) u.voice = matchedVoice;
 
-      // Safety fallback in case iOS Safari drops onend event
-      const estMs = Math.min(15000, Math.max(2500, cleanText.length * 110));
-      const timer = setTimeout(finish, estMs);
-      const origFinish = finish;
-      const wrappedFinish = () => {
-        clearTimeout(timer);
-        origFinish();
+        let chunkDone = false;
+        const finishChunk = () => {
+          if (chunkDone || mySession !== ttsSessionId) return;
+          chunkDone = true;
+          if (ttsQueueTimer) { clearTimeout(ttsQueueTimer); ttsQueueTimer = null; }
+          ttsQueueTimer = setTimeout(speakNextChunk, 90);
+        };
+
+        u.onend = finishChunk;
+        u.onerror = finishChunk;
+
+        // Generous per-chunk safety timeout so long utterances are never cut short
+        const safeTimeoutMs = Math.min(20000, Math.max(5000, chunkText.length * 190));
+        ttsQueueTimer = setTimeout(finishChunk, safeTimeoutMs);
+
+        try {
+          if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+          window.speechSynthesis.speak(u);
+        } catch (_) {
+          finishChunk();
+        }
       };
-      u.onend = wrappedFinish;
-      u.onerror = wrappedFinish;
 
-      // Wake audio session before speaking on iOS
-      if (sharedAudioCtx && sharedAudioCtx.state === 'suspended') {
-        sharedAudioCtx.resume().catch(() => {});
-      }
-      if (window.speechSynthesis.paused) {
-        try { window.speechSynthesis.resume(); } catch (_) {}
-      }
-      window.speechSynthesis.speak(u);
+      speakNextChunk();
     }
 
     function getSpeechRecognition() {
@@ -1114,7 +1180,7 @@ ${spoken}`;
             try {
               const ans = await callGemini(
                 [{ role: 'user', parts }],
-                `첨부된 카메라 화면을 바탕으로 음성 질문에 ${dstLang}로 번역·요약·답변하세요. AirPods Pro로 듣기 좋게 간결하게 답하세요.`
+                `첨부된 카메라 화면을 바탕으로 음성 질문에 ${dstLang}로 답변하세요. 문제 풀이나 계산·추론 질문이면 수식과 조건을 정확히 검산해 틀리지 않게 답하고, AirPods Pro로 듣기 좋게 자연스럽고 간결하게 말하세요.`
               );
               appendLiveScrollMessage('smart', 'ai', 'AI 답변', ans);
               addBubble('smartBubbles', 'ai', '카메라 음성 답변', ans);
@@ -1133,7 +1199,7 @@ ${spoken}`;
             try {
               const reply = await callGemini(
                 [{ role: 'user', parts }],
-                `${PERSONAS[state.persona]} 첨부된 카메라 화면이 있다면 참고하여 2~4문장 이내의 자연스러운 구어체로 답하세요.`
+                `${PERSONAS[state.persona]} 첨부된 카메라 화면이 있다면 참고하세요. 문제 풀이나 계산·사실 확인 질문이면 먼저 정확히 계산·검산한 뒤 정답과 핵심 풀이를 틀림없이 제시하고, 2~5문장 이내의 자연스러운 구어체로 답하세요.`
               );
               appendLiveScrollMessage('assistant', 'ai', `AI 비서 (${state.persona})`, reply);
               addBubble('assistantBubbles', 'ai', `AI 비서 (${state.persona})`, reply);
@@ -1203,11 +1269,11 @@ ${spoken}`;
         return;
       }
 
-      const instruction = `당신은 메뉴판·표지판·문서·문장 전문 번역 및 요약 도우미입니다.
+      const instruction = `당신은 메뉴판·표지판·문서·문제풀이 전문 번역·해설 및 요약 도우미입니다.
 출력 언어: ${dstLang} (원본 언어 힌트: ${srcLang}).
-1) 이미지가 있으면 사진 속 글자(메뉴판, 표지판 등)를 읽고 번역해 주세요.
-2) 핵심 내용을 3줄 이내로 깔끔하게 요약해 주세요.
-3) 중요 주의사항이나 가격·핵심 포인트가 있으면 함께 알려주세요.`;
+- 이미지나 텍스트에 수학·논리·퀴즈·객관식/주관식 문제가 있으면 숫자와 기호, 조건을 정확히 읽고 차근차근 검산한 뒤 정답을 명확히 제시하세요.
+- 메뉴판/표지판/문서라면 사진 속 글자를 읽고 번역하며, 핵심 내용을 3줄 이내로 깔끔하게 요약하세요.
+- 중요 주의사항이나 가격·핵심 포인트가 있으면 함께 알려주세요.`;
 
       const parts = [];
       if (imgData) parts.push({ inlineData: imgData });
@@ -1259,7 +1325,7 @@ ${spoken}`;
       if (liveFrame) parts.push({ inlineData: liveFrame });
       parts.push({ text });
 
-      const sysPrompt = `${PERSONAS[state.persona]} 답변은 2~4문장 이내의 자연스러운 구어체로 작성하세요.`;
+      const sysPrompt = `${PERSONAS[state.persona]} 문제 풀이나 계산·사실 확인 질문이면 정확히 검산한 뒤 정답과 핵심 풀이를 틀림없이 제시하고, 2~5문장 이내의 자연스러운 구어체로 작성하세요.`;
       try {
         const reply = await callGemini([{ role: 'user', parts }], sysPrompt);
         appendLiveScrollMessage('assistant', 'ai', `AI 비서 (${state.persona})`, reply);
