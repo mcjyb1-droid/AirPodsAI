@@ -1041,3 +1041,351 @@ ${spoken}`;
 
     function setLiveStatus(targetTab, text, isListening = false, isInterim = false) {
       const recTextEl = document.getElementById(targetTab === 'smart' ? 'smartRecognizedText' : 'assistantRecognizedText');
+      const micPillEl = document.getElementById(targetTab === 'smart' ? 'smartMicPill' : 'assistantMicPill');
+      const stageEl = document.getElementById(targetTab === 'smart' ? 'smartLiveStage' : 'assistantLiveStage');
+      if (stageEl) stageEl.classList.add('active-stage');
+      if (recTextEl) {
+        recTextEl.textContent = text;
+        recTextEl.classList.toggle('interim', Boolean(isInterim));
+      }
+      if (micPillEl) {
+        micPillEl.textContent = isListening ? '듣는 중...' : '음성 대기';
+        micPillEl.classList.toggle('listening', Boolean(isListening));
+      }
+    }
+
+    function appendLiveScrollMessage(targetTab, role, roleLabel, text) {
+      const scrollId = targetTab === 'smart' ? 'smartLiveScroll' : 'assistantLiveScroll';
+      const box = document.getElementById(scrollId);
+      if (!box) return;
+      const item = document.createElement('div');
+      item.className = `live-msg ${role}`;
+      item.innerHTML = `<div class="live-msg-role">${escapeHtml(roleLabel)}</div><div>${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
+      box.appendChild(item);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function clearLiveChat(targetTab) {
+      const scrollId = targetTab === 'smart' ? 'smartLiveScroll' : 'assistantLiveScroll';
+      const box = document.getElementById(scrollId);
+      if (box) box.innerHTML = '';
+      setLiveStatus(targetTab, '대화가 초기화되었습니다. 말씀해 주세요.', isLiveVoiceRunning, true);
+    }
+
+    function stopActiveSpeechRec() {
+      isLiveVoiceRunning = false;
+      if (activeSpeechRec) {
+        try { activeSpeechRec.abort(); } catch (_) {}
+        activeSpeechRec = null;
+      }
+      const btn = document.getElementById('btnAssistantVoice');
+      if (btn) {
+        btn.textContent = 'Gemini Live 음성 시작';
+        btn.classList.remove('active');
+      }
+    }
+
+    async function toggleLiveVoiceSession(targetTab = 'assistant') {
+      if (isLiveVoiceRunning || activeSpeechRec) {
+        stopActiveSpeechRec();
+        setLiveStatus(targetTab, '음성 인식을 중지했습니다.', false, false);
+        return;
+      }
+      await askVoiceWithRearCamera(targetTab, { continuousLive: targetTab === 'assistant' });
+    }
+
+    async function askVoiceWithRearCamera(targetTab, opts = {}) {
+      const continuousLive = Boolean(opts.continuousLive);
+      const listId = targetTab === 'smart' ? 'smartBubbles' : 'assistantBubbles';
+      const Rec = getSpeechRecognition();
+      if (!Rec) {
+        addBubble(listId, 'ai', '오류', '현재 브라우저에서는 음성인식 API가 제한됩니다. 일반 Safari 브라우저에서 직접 열어 주세요.');
+        return;
+      }
+
+      if (!state.cameraStream || state.activeCameraTab !== targetTab) {
+        await toggleLiveRearCamera(targetTab);
+      }
+
+      if (!state.cameraStream && targetTab === 'smart' && !state.photoBase64) {
+        addBubble('smartBubbles', 'ai', '안내', '먼저 "후면 카메라 켜기"로 화면을 비추거나 사진을 불러온 뒤 눌러 주세요.');
+        return;
+      }
+
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+
+      isLiveVoiceRunning = true;
+      const stageEl = document.getElementById(targetTab === 'smart' ? 'smartLiveStage' : 'assistantLiveStage');
+      if (stageEl) stageEl.classList.add('active-stage', 'live-active-mode');
+      const btn = document.getElementById('btnAssistantVoice');
+      if (btn && targetTab === 'assistant') {
+        btn.textContent = 'Gemini Live 음성 끄기';
+        btn.classList.add('active');
+      }
+
+      await playHfpWarmupTone();
+      setLiveStatus(targetTab, '신호음 확인됨 · 음성 인식을 시작합니다...', true, true);
+
+      const spawnRecognizer = () => {
+        if (!isLiveVoiceRunning) return;
+        const rec = new Rec();
+        activeSpeechRec = rec;
+        rec.lang = 'ko-KR';
+        rec.interimResults = true;
+        rec.continuous = continuousLive;
+        rec.maxAlternatives = 1;
+
+        rec.onstart = () => {
+          setLiveStatus(targetTab, '듣는 중... 지금 말씀하세요.', true, true);
+        };
+
+        rec.onresult = async (ev) => {
+          let interimTranscript = '';
+          let finalTranscript = '';
+
+          for (let i = ev.resultIndex; i < ev.results.length; i++) {
+            const res = ev.results[i];
+            const txt = res[0]?.transcript || '';
+            if (res.isFinal) finalTranscript += txt;
+            else interimTranscript += txt;
+          }
+
+          if (interimTranscript.trim()) {
+            setLiveStatus(targetTab, interimTranscript.trim(), true, true);
+          }
+
+          const spokenQuestion = finalTranscript.trim();
+          if (!spokenQuestion || isProcessingTurn) return;
+
+          isProcessingTurn = true;
+          const pausedForSpeech = isLiveVoiceRunning;
+          if (pausedForSpeech) {
+            isLiveVoiceRunning = false;
+          }
+          if (activeSpeechRec) {
+            try { activeSpeechRec.stop(); } catch (_) {}
+          }
+          setLiveStatus(targetTab, spokenQuestion, false, false);
+          const liveFrame = captureCurrentCameraFrame(targetTab);
+
+          const resumeAfterSpeak = () => {
+            isProcessingTurn = false;
+            if (pausedForSpeech) {
+              isLiveVoiceRunning = true;
+              setTimeout(() => {
+                if (isLiveVoiceRunning) spawnRecognizer();
+              }, 350);
+            }
+          };
+
+          if (targetTab === 'smart') {
+            const dstLang = document.getElementById('smartDstLang').value;
+            const imgData = liveFrame || (state.photoBase64 ? { mimeType: state.photoMime, data: state.photoBase64 } : null);
+            appendLiveScrollMessage('smart', 'user', liveFrame ? '나 (음성 + 카메라)' : '나 (음성)', spokenQuestion);
+            addBubble('smartBubbles', 'user', '음성 + 카메라 질문', spokenQuestion);
+            const parts = [];
+            if (imgData) parts.push({ inlineData: imgData });
+            parts.push({ text: spokenQuestion });
+            try {
+              const ans = await callGemini(
+                [{ role: 'user', parts }],
+                `첨부된 카메라 화면을 바탕으로 음성 질문에 ${dstLang}로 답변하세요. 문제 풀이나 계산·추론 질문이면 수식과 조건을 정확히 검산해 틀리지 않게 답하고, AirPods Pro로 듣기 좋게 자연스럽고 간결하게 말하세요.`
+              );
+              appendLiveScrollMessage('smart', 'ai', 'AI 답변', ans);
+              addBubble('smartBubbles', 'ai', '카메라 음성 답변', ans);
+              speakText(ans, dstLang, resumeAfterSpeak);
+            } catch (err) {
+              appendLiveScrollMessage('smart', 'ai', '오류', err.message);
+              addBubble('smartBubbles', 'ai', 'API 오류', err.message);
+              resumeAfterSpeak();
+            }
+          } else {
+            appendLiveScrollMessage('assistant', 'user', liveFrame ? '나 (음성 + 카메라)' : '나 (음성)', spokenQuestion);
+            addBubble('assistantBubbles', 'user', liveFrame ? '음성 + 카메라' : '음성 질문', spokenQuestion);
+            const parts = [];
+            if (liveFrame) parts.push({ inlineData: liveFrame });
+            parts.push({ text: spokenQuestion });
+            try {
+              const reply = await callGemini(
+                [{ role: 'user', parts }],
+                `${PERSONAS[state.persona]} 첨부된 카메라 화면이 있다면 참고하세요. 문제 풀이나 계산·사실 확인 질문이면 먼저 정확히 계산·검산한 뒤 정답과 핵심 풀이를 틀림없이 제시하고, 2~5문장 이내의 자연스러운 구어체로 답하세요.`
+              );
+              appendLiveScrollMessage('assistant', 'ai', `AI 비서 (${state.persona})`, reply);
+              addBubble('assistantBubbles', 'ai', `AI 비서 (${state.persona})`, reply);
+              speakText(reply, 'ko-KR', resumeAfterSpeak);
+            } catch (err) {
+              appendLiveScrollMessage('assistant', 'ai', '오류', err.message);
+              addBubble('assistantBubbles', 'ai', 'API 오류', err.message);
+              resumeAfterSpeak();
+            }
+          }
+        };
+
+        rec.onerror = (e) => {
+          if (e.error === 'no-speech' && isLiveVoiceRunning && continuousLive) {
+            return;
+          }
+          const reason = e.error === 'aborted'
+            ? '음성 인식이 중단되었습니다. 다른 앱(화면 녹화·통화·카메라 점유)을 확인하고 다시 눌러 주세요.'
+            : `오류 코드: ${e.error} (마이크 권한 또는 키보드 받아쓰기 활성 여부를 확인하세요)`;
+          setLiveStatus(targetTab, reason, false, false);
+          if (!continuousLive) {
+            isLiveVoiceRunning = false;
+          }
+        };
+
+        rec.onend = () => {
+          activeSpeechRec = null;
+          if (isLiveVoiceRunning && continuousLive) {
+            setTimeout(() => {
+              if (isLiveVoiceRunning) spawnRecognizer();
+            }, 250);
+          } else {
+            isLiveVoiceRunning = false;
+            if (btn && targetTab === 'assistant') {
+              btn.textContent = 'Gemini Live 음성 시작';
+              btn.classList.remove('active');
+            }
+            setLiveStatus(targetTab, '대기 중', false, false);
+          }
+        };
+
+        try {
+          rec.start();
+        } catch (err) {
+          activeSpeechRec = null;
+          isLiveVoiceRunning = false;
+          if (btn && targetTab === 'assistant') {
+            btn.textContent = 'Gemini Live 음성 시작';
+            btn.classList.remove('active');
+          }
+          setLiveStatus(targetTab, '시작 실패: ' + err.message, false, false);
+        }
+      };
+
+      setTimeout(spawnRecognizer, 650);
+    }
+
+    async function runSmartTranslateAndSummarize() {
+      const dstLang = document.getElementById('smartDstLang').value;
+      const srcLang = document.getElementById('smartSrcLang').value;
+      const userText = document.getElementById('smartTextInput').value.trim();
+      const liveFrame = captureCurrentCameraFrame('smart');
+      const imgData = liveFrame || (state.photoBase64 ? { mimeType: state.photoMime, data: state.photoBase64 } : null);
+
+      if (!imgData && !userText) {
+        addBubble('smartBubbles', 'ai', '안내', '후면 카메라를 켜거나 사진을 불러오고, 텍스트/음성 받아쓰기를 입력해 주세요.');
+        return;
+      }
+
+      const instruction = `당신은 메뉴판·표지판·문서·문제풀이 전문 번역·해설 및 요약 도우미입니다.
+출력 언어: ${dstLang} (원본 언어 힌트: ${srcLang}).
+- 이미지나 텍스트에 수학·논리·퀴즈·객관식/주관식 문제가 있으면 숫자와 기호, 조건을 정확히 읽고 차근차근 검산한 뒤 정답을 명확히 제시하세요.
+- 메뉴판/표지판/문서라면 사진 속 글자를 읽고 번역하며, 핵심 내용을 3줄 이내로 깔끔하게 요약하세요.
+- 중요 주의사항이나 가격·핵심 포인트가 있으면 함께 알려주세요.`;
+
+      const parts = [];
+      if (imgData) parts.push({ inlineData: imgData });
+      parts.push({ text: userText || '이미지의 내용을 번역하고 핵심을 요약해줘.' });
+
+      addBubble('smartBubbles', 'user', imgData ? '카메라/사진 + 텍스트 요청' : '텍스트 번역 요청', userText || '[번역 및 요약 요청]');
+      try {
+        const result = await callGemini([{ role: 'user', parts }], instruction);
+        addBubble('smartBubbles', 'ai', '번역 및 요약 결과', result);
+        speakText(result, dstLang);
+      } catch (err) {
+        addBubble('smartBubbles', 'ai', '오류', err.message);
+      }
+    }
+
+    function clearSmartAll() {
+      state.photoBase64 = '';
+      const img = document.getElementById('smartPhotoPreview');
+      img.src = '';
+      img.style.display = 'none';
+      document.getElementById('smartTextInput').value = '';
+      clearBox('smartBubbles');
+    }
+
+    function selectPersona(key, btn) {
+      state.persona = key;
+      document.querySelectorAll('.persona-btn').forEach(b => {
+        b.classList.remove('active');
+        b.classList.add('secondary');
+      });
+      btn.classList.remove('secondary');
+      btn.classList.add('active');
+    }
+
+    function startAssistantVoice() {
+      askVoiceWithRearCamera('assistant');
+    }
+
+    async function sendAssistantMessage() {
+      const input = document.getElementById('assistantInput');
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+      const liveFrame = captureCurrentCameraFrame('assistant');
+      appendLiveScrollMessage('assistant', 'user', liveFrame ? '나 (텍스트 + 카메라)' : '나 (텍스트)', text);
+      addBubble('assistantBubbles', 'user', liveFrame ? '나 + 후면 카메라' : '나', text);
+
+      const parts = [];
+      if (liveFrame) parts.push({ inlineData: liveFrame });
+      parts.push({ text });
+
+      const sysPrompt = `${PERSONAS[state.persona]} 문제 풀이나 계산·사실 확인 질문이면 정확히 검산한 뒤 정답과 핵심 풀이를 틀림없이 제시하고, 2~5문장 이내의 자연스러운 구어체로 작성하세요.`;
+      try {
+        const reply = await callGemini([{ role: 'user', parts }], sysPrompt);
+        appendLiveScrollMessage('assistant', 'ai', `AI 비서 (${state.persona})`, reply);
+        addBubble('assistantBubbles', 'ai', `AI 비서 (${state.persona})`, reply);
+        speakText(reply, 'ko-KR');
+      } catch (err) {
+        appendLiveScrollMessage('assistant', 'ai', '오류', err.message);
+        addBubble('assistantBubbles', 'ai', '오류', err.message);
+      }
+    }
+
+    async function refreshMicsAndMeter() {
+      try {
+        const constraints = { audio: state.micId ? { deviceId: { exact: state.micId } } : true };
+        const stream = await navigator.mediaDevices.getUserMedia(constraints);
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const mics = devices.filter(d => d.kind === 'audioinput');
+        const sel = document.getElementById('micDeviceSelect');
+        sel.innerHTML = '<option value="">기본 장치</option>' + mics.map((m, idx) =>
+          `<option value="${m.deviceId}">${m.label || '마이크 #' + (idx + 1)}</option>`
+        ).join('');
+        if (state.micId) sel.value = state.micId;
+
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const src = audioCtx.createMediaStreamSource(stream);
+        const analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 256;
+        src.connect(analyser);
+        const data = new Uint8Array(analyser.frequencyBinCount);
+        const start = Date.now();
+        const tick = () => {
+          analyser.getByteFrequencyData(data);
+          const avg = data.reduce((a, b) => a + b, 0) / data.length;
+          document.getElementById('micMeter').style.width = Math.min(100, Math.round(avg * 1.4)) + '%';
+          if (Date.now() - start < 4000) requestAnimationFrame(tick);
+          else { stream.getTracks().forEach(t => t.stop()); audioCtx.close(); }
+        };
+        tick();
+        document.getElementById('diagStatus').textContent = `마이크 ${mics.length}개 감지됨 · 입력 레벨 진단 중`;
+      } catch (err) {
+        document.getElementById('diagStatus').textContent = '마이크 오류: ' + err.message;
+      }
+    }
+
+    function testAirPodsTts() {
+      speakText('에어팟 프로 A2084 음성 출력 테스트입니다.', 'ko-KR');
+    }
+
+    init();
+  </script>
+</body>
+</html>
