@@ -726,8 +726,7 @@
       if (!cleaned) return [];
 
       // Split by sentence endings or commas/newlines first
-      const roughParts = cleaned.split(/(?<=[.!?。！？
-])\s+|(?<=,|،|、)\s+/);
+      const roughParts = cleaned.split(/(?<=[.!?。！？\n])\s+|(?<=,|،|、)\s+/);
       const chunks = [];
       for (const part of roughParts) {
         const s = part.trim();
