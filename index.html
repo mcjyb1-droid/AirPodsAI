@@ -72,7 +72,7 @@
       font-size: 14px;
       outline: none;
     }
-    textarea { min-height: 76px; resize: vertical; }
+    textarea { min-height: 72px; resize: vertical; }
     button {
       border: none;
       border-radius: 12px;
@@ -91,6 +91,21 @@
     button.active {
       background: var(--accent-2);
       color: #052e16;
+    }
+    .live-cam-box {
+      margin-top: 10px;
+      background: #080c12;
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      border-radius: 14px;
+      overflow: hidden;
+      display: none;
+    }
+    .live-cam-box video {
+      width: 100%;
+      max-height: 250px;
+      object-fit: cover;
+      display: block;
+      background: #000;
     }
     .big-display {
       margin-top: 10px;
@@ -113,7 +128,7 @@
       display: flex;
       flex-direction: column;
       gap: 10px;
-      max-height: 340px;
+      max-height: 320px;
       overflow-y: auto;
     }
     .bubble {
@@ -149,7 +164,7 @@
     }
     .preview-img {
       width: 100%;
-      max-height: 220px;
+      max-height: 200px;
       object-fit: contain;
       border-radius: 12px;
       background: #080c12;
@@ -197,15 +212,6 @@
       color: var(--accent);
     }
     .hidden { display: none; }
-    label.check {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-size: 13px;
-      color: var(--text);
-      margin-top: 10px;
-    }
-    label.check input { width: auto; }
   </style>
 </head>
 <body>
@@ -287,14 +293,23 @@
     </div>
 
     <div class="row" style="margin-top:10px;">
-      <button onclick="document.getElementById('rearCameraInput').click()">후면 카메라 촬영</button>
+      <button id="btnLiveCamSmart" onclick="toggleLiveRearCamera('smart')">후면 카메라 켜기</button>
+      <button class="secondary" id="btnVoiceAskSmart" onclick="askVoiceWithRearCamera('smart')">음성으로 카메라 질문</button>
+    </div>
+
+    <div class="row" style="margin-top:8px;">
+      <button class="secondary" onclick="document.getElementById('rearCameraInput').click()">사진 촬영(파일)</button>
       <button class="secondary" onclick="document.getElementById('photoUploadInput').click()">사진 업로드</button>
       <button class="secondary" id="btnDictation" onclick="startDictationToText()">음성 받아쓰기</button>
     </div>
     <input type="file" id="rearCameraInput" accept="image/*" capture="environment" class="hidden" onchange="handleSmartPhoto(this.files[0])" />
     <input type="file" id="photoUploadInput" accept="image/*" class="hidden" onchange="handleSmartPhoto(this.files[0])" />
 
-    <img id="smartPhotoPreview" class="preview-img" alt="메뉴판·표지판 사진 미리보기" />
+    <div class="live-cam-box" id="smartLiveBox">
+      <video id="smartLiveVideo" autoplay playsinline muted></video>
+    </div>
+
+    <img id="smartPhotoPreview" class="preview-img" alt="선택한 사진 미리보기" />
 
     <div style="margin-top:10px;">
       <label class="brand-sub">텍스트 / 음성 받아쓰기 입력</label>
@@ -332,8 +347,13 @@
     </div>
 
     <div class="row" style="margin-top:10px;">
-      <button id="btnAssistantVoice" onclick="startAssistantVoice()">AirPods 음성 대화 시작</button>
-      <button class="secondary" onclick="clearBox('assistantBubbles')">대화 초기화</button>
+      <button id="btnLiveCamAssistant" class="secondary" onclick="toggleLiveRearCamera('assistant')">후면 카메라 켜기</button>
+      <button id="btnAssistantVoice" onclick="startAssistantVoice()">카메라 보며 음성 대화</button>
+      <button class="secondary" onclick="clearBox('assistantBubbles')">초기화</button>
+    </div>
+
+    <div class="live-cam-box" id="assistantLiveBox">
+      <video id="assistantLiveVideo" autoplay playsinline muted></video>
     </div>
 
     <div class="row" style="margin-top:8px;">
@@ -385,6 +405,8 @@
     <div class="status-note" id="diagStatus">기본 모델: gemini-3.5-flash-lite · AirPods Pro (A2084) 연결 확인 후 사용하세요.</div>
   </section>
 
+  <canvas id="captureCanvas" class="hidden"></canvas>
+
   <nav class="bottom-nav">
     <button class="tab-active" data-tab="interpreter" onclick="switchTab('interpreter', this)">실시간 통역</button>
     <button data-tab="translate" onclick="switchTab('translate', this)">스마트·카메라</button>
@@ -412,7 +434,9 @@
       photoBase64: '',
       photoMime: 'image/jpeg',
       lastTranslatedText: '',
-      lastTranslatedLang: 'ja-JP'
+      lastTranslatedLang: 'ja-JP',
+      cameraStream: null,
+      activeCameraTab: null
     };
 
     function init() {
@@ -442,10 +466,82 @@
       if (tab !== 'interpreter' && state.vadEnabled) {
         stopVadMode();
       }
+      if (tab !== state.activeCameraTab) {
+        stopLiveRearCamera();
+      }
       document.getElementById('routeBadge').textContent =
         tab === 'interpreter' ? '실시간 통역 · AirPods' :
         tab === 'translate' ? '카메라·텍스트 번역' :
         tab === 'assistant' ? 'AI 비서 · AirPods' : '설정';
+    }
+
+    async function toggleLiveRearCamera(targetTab) {
+      if (state.cameraStream && state.activeCameraTab === targetTab) {
+        stopLiveRearCamera();
+        return;
+      }
+      stopLiveRearCamera();
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false
+        });
+        state.cameraStream = stream;
+        state.activeCameraTab = targetTab;
+
+        if (targetTab === 'smart') {
+          const video = document.getElementById('smartLiveVideo');
+          video.srcObject = stream;
+          document.getElementById('smartLiveBox').style.display = 'block';
+          document.getElementById('btnLiveCamSmart').textContent = '후면 카메라 끄기';
+          document.getElementById('btnLiveCamSmart').classList.add('active');
+        } else if (targetTab === 'assistant') {
+          const video = document.getElementById('assistantLiveVideo');
+          video.srcObject = stream;
+          document.getElementById('assistantLiveBox').style.display = 'block';
+          document.getElementById('btnLiveCamAssistant').textContent = '후면 카메라 끄기';
+          document.getElementById('btnLiveCamAssistant').classList.add('active');
+        }
+      } catch (err) {
+        const listId = targetTab === 'smart' ? 'smartBubbles' : 'assistantBubbles';
+        addBubble(listId, 'ai', '카메라 오류', '후면 카메라를 열 수 없습니다: ' + err.message);
+      }
+    }
+
+    function stopLiveRearCamera() {
+      if (state.cameraStream) {
+        state.cameraStream.getTracks().forEach(t => t.stop());
+        state.cameraStream = null;
+      }
+      state.activeCameraTab = null;
+      const sVideo = document.getElementById('smartLiveVideo');
+      const aVideo = document.getElementById('assistantLiveVideo');
+      if (sVideo) sVideo.srcObject = null;
+      if (aVideo) aVideo.srcObject = null;
+      document.getElementById('smartLiveBox').style.display = 'none';
+      document.getElementById('assistantLiveBox').style.display = 'none';
+
+      const sBtn = document.getElementById('btnLiveCamSmart');
+      if (sBtn) { sBtn.textContent = '후면 카메라 켜기'; sBtn.classList.remove('active'); }
+      const aBtn = document.getElementById('btnLiveCamAssistant');
+      if (aBtn) { aBtn.textContent = '후면 카메라 켜기'; aBtn.classList.remove('active'); }
+    }
+
+    function captureCurrentCameraFrame(targetTab) {
+      if (!state.cameraStream || state.activeCameraTab !== targetTab) return null;
+      const video = document.getElementById(targetTab === 'smart' ? 'smartLiveVideo' : 'assistantLiveVideo');
+      if (!video || !video.videoWidth || !video.videoHeight) return null;
+
+      const canvas = document.getElementById('captureCanvas');
+      const maxW = 1024;
+      const scale = Math.min(1, maxW / video.videoWidth);
+      canvas.width = Math.round(video.videoWidth * scale);
+      canvas.height = Math.round(video.videoHeight * scale);
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+      const base64 = dataUrl.split(',')[1] || '';
+      return base64 ? { mimeType: 'image/jpeg', data: base64 } : null;
     }
 
     function playHfpWarmupTone() {
@@ -582,211 +678,4 @@
           try { rec.start(); } catch (_) {}
         }
       };
-      state.vadRecognition = rec;
-      document.getElementById('interpreterDisplay').textContent = 'VAD 자동 감지 대기 중...';
-      rec.start();
-    }
-
-    function stopVadMode() {
-      state.vadEnabled = false;
-      if (state.vadRecognition) {
-        try { state.vadRecognition.stop(); } catch (_) {}
-        state.vadRecognition = null;
-      }
-      const btn = document.getElementById('btnVadToggle');
-      btn.textContent = '자동 음성 감지(VAD): 꺼짐';
-      btn.classList.remove('active');
-    }
-
-    async function translateWithPronunciation(spoken, srcLang, dstLang, turn) {
-      const disp = document.getElementById('interpreterDisplay');
-      disp.textContent = '번역 및 발음 가이드 생성 중...';
-      try {
-        const prompt = `Translate from ${srcLang} to ${dstLang}.
-Return ONLY valid JSON in this exact format:
-{"translation":"...","pronunciation":"..."}
-Rules:
-- "translation": natural translated text only.
-- "pronunciation": easy-to-read pronunciation guide for the translated text (e.g., romanization/hangul guide if non-Korean, or concise phonetic guide). Keep empty string if not needed.
-Text:
-${spoken}`;
-        const raw = await callGemini([{ role: 'user', parts: [{ text: prompt }] }]);
-        const cleaned = raw.replace(/```json|```/gi, '').trim();
-        let parsed = { translation: cleaned, pronunciation: '' };
-        try { parsed = JSON.parse(cleaned); } catch (_) {}
-
-        const translated = parsed.translation || cleaned;
-        const pron = parsed.pronunciation || '';
-        disp.textContent = translated;
-        state.lastTranslatedText = translated;
-        state.lastTranslatedLang = dstLang;
-
-        addBubble(
-          'interpBubbles',
-          turn === 'my' ? 'user' : 'ai',
-          turn === 'my' ? `내 말 (${srcLang} → ${dstLang})` : `상대방 말 (${srcLang} → ${dstLang})`,
-          `${spoken}\n⇒ ${translated}`,
-          pron
-        );
-        speakText(translated, dstLang);
-      } catch (err) {
-        disp.textContent = err.message;
-      }
-    }
-
-    function handleSmartPhoto(file) {
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        const dataUrl = reader.result;
-        const img = document.getElementById('smartPhotoPreview');
-        img.src = dataUrl;
-        img.style.display = 'block';
-        const parts = dataUrl.split(',');
-        state.photoMime = file.type || 'image/jpeg';
-        state.photoBase64 = parts[1] || '';
-      };
-      reader.readAsDataURL(file);
-    }
-
-    function startDictationToText() {
-      playHfpWarmupTone();
-      const Rec = getSpeechRecognition();
-      if (!Rec) return;
-      const srcSel = document.getElementById('smartSrcLang').value;
-      setTimeout(() => {
-        const rec = new Rec();
-        rec.lang = srcSel === 'auto' ? 'ko-KR' : srcSel;
-        rec.onresult = (ev) => {
-          const transcript = ev.results[0][0].transcript;
-          const area = document.getElementById('smartTextInput');
-          area.value = area.value ? `${area.value} ${transcript}` : transcript;
-        };
-        rec.start();
-      }, 600);
-    }
-
-    async function runSmartTranslateAndSummarize() {
-      const dstLang = document.getElementById('smartDstLang').value;
-      const srcLang = document.getElementById('smartSrcLang').value;
-      const userText = document.getElementById('smartTextInput').value.trim();
-
-      if (!state.photoBase64 && !userText) {
-        addBubble('smartBubbles', 'ai', '안내', '사진을 촬영·업로드하거나 텍스트/음성 받아쓰기를 입력해 주세요.');
-        return;
-      }
-
-      const instruction = `당신은 메뉴판·표지판·문서·문장 전문 번역 및 요약 도우미입니다.
-출력 언어: ${dstLang} (원본 언어 힌트: ${srcLang}).
-1) 이미지가 있으면 사진 속 글자(메뉴판, 표지판 등)를 읽고 번역해 주세요.
-2) 핵심 내용을 3줄 이내로 깔끔하게 요약해 주세요.
-3) 중요 주의사항이나 가격·핵심 포인트가 있으면 함께 알려주세요.`;
-
-      const parts = [];
-      if (state.photoBase64) {
-        parts.push({ inlineData: { mimeType: state.photoMime, data: state.photoBase64 } });
-      }
-      parts.push({ text: userText || '이미지의 내용을 번역하고 핵심을 요약해줘.' });
-
-      addBubble('smartBubbles', 'user', state.photoBase64 ? '사진 + 텍스트 요청' : '텍스트 번역 요청', userText || '[사진 번역 및 요약 요청]');
-      try {
-        const result = await callGemini([{ role: 'user', parts }], instruction);
-        addBubble('smartBubbles', 'ai', '번역 및 요약 결과', result);
-        speakText(result, dstLang);
-      } catch (err) {
-        addBubble('smartBubbles', 'ai', '오류', err.message);
-      }
-    }
-
-    function clearSmartAll() {
-      state.photoBase64 = '';
-      const img = document.getElementById('smartPhotoPreview');
-      img.src = '';
-      img.style.display = 'none';
-      document.getElementById('smartTextInput').value = '';
-      clearBox('smartBubbles');
-    }
-
-    function selectPersona(key, btn) {
-      state.persona = key;
-      document.querySelectorAll('.persona-btn').forEach(b => {
-        b.classList.remove('active');
-        b.classList.add('secondary');
-      });
-      btn.classList.remove('secondary');
-      btn.classList.add('active');
-    }
-
-    function startAssistantVoice() {
-      playHfpWarmupTone();
-      const Rec = getSpeechRecognition();
-      if (!Rec) return;
-      setTimeout(() => {
-        const rec = new Rec();
-        rec.lang = 'ko-KR';
-        rec.onresult = (ev) => {
-          document.getElementById('assistantInput').value = ev.results[0][0].transcript;
-          sendAssistantMessage();
-        };
-        rec.start();
-      }, 600);
-    }
-
-    async function sendAssistantMessage() {
-      const input = document.getElementById('assistantInput');
-      const text = input.value.trim();
-      if (!text) return;
-      input.value = '';
-      addBubble('assistantBubbles', 'user', '나', text);
-
-      const sysPrompt = `${PERSONAS[state.persona]} 답변은 2~4문장 이내의 자연스러운 구어체로 작성하세요.`;
-      try {
-        const reply = await callGemini([{ role: 'user', parts: [{ text }] }], sysPrompt);
-        addBubble('assistantBubbles', 'ai', `AI 비서 (${state.persona})`, reply);
-        speakText(reply, 'ko-KR');
-      } catch (err) {
-        addBubble('assistantBubbles', 'ai', '오류', err.message);
-      }
-    }
-
-    async function refreshMicsAndMeter() {
-      try {
-        const constraints = { audio: state.micId ? { deviceId: { exact: state.micId } } : true };
-        const stream = await navigator.mediaDevices.getUserMedia(constraints);
-        const devices = await navigator.mediaDevices.enumerateDevices();
-        const mics = devices.filter(d => d.kind === 'audioinput');
-        const sel = document.getElementById('micDeviceSelect');
-        sel.innerHTML = '<option value="">기본 장치</option>' + mics.map((m, idx) =>
-          `<option value="${m.deviceId}">${m.label || '마이크 #' + (idx + 1)}</option>`
-        ).join('');
-        if (state.micId) sel.value = state.micId;
-
-        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        const src = audioCtx.createMediaStreamSource(stream);
-        const analyser = audioCtx.createAnalyser();
-        analyser.fftSize = 256;
-        src.connect(analyser);
-        const data = new Uint8Array(analyser.frequencyBinCount);
-        const start = Date.now();
-        const tick = () => {
-          analyser.getByteFrequencyData(data);
-          const avg = data.reduce((a, b) => a + b, 0) / data.length;
-          document.getElementById('micMeter').style.width = Math.min(100, Math.round(avg * 1.4)) + '%';
-          if (Date.now() - start < 4000) requestAnimationFrame(tick);
-          else { stream.getTracks().forEach(t => t.stop()); audioCtx.close(); }
-        };
-        tick();
-        document.getElementById('diagStatus').textContent = `마이크 ${mics.length}개 감지됨 · 입력 레벨 진단 중`;
-      } catch (err) {
-        document.getElementById('diagStatus').textContent = '마이크 오류: ' + err.message;
-      }
-    }
-
-    function testAirPodsTts() {
-      speakText('에어팟 프로 A2084 음성 출력 테스트입니다.', 'ko-KR');
-    }
-
-    init();
-  </script>
-</body>
-</html>
+      state
